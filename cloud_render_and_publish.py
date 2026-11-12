@@ -3,6 +3,7 @@
 Lotus Path V16 — 100% Cloud GitHub Actions Autonomous Renderer & YouTube Publisher
 - Zero Mac involvement (runs on Ubuntu Linux in GitHub Actions)
 - Reads latest YOUTUBE_AUTO_PUBLISH_MANIFEST_*.json & Google Docs from V8_INFINITE_REACH_VIRAL_HUB
+- Extracts BOTH base64 data:image AND https://lh* Google Docs <img> URLs
 - Synthesizes Multi-Voice Edge Neural TTS (Christopher, Ryan, Guy, Jenny)
 - Mixes 6-Layer Dynamic Soundscape + 1:1 #FFD166 Floating Captions + 1-3s Rapid Cuts
 - Enforces Pre-Flight Audio Verification, <=100-char Title Sanitizer, <2MB JPEG Thumbnails & Zero Duplicates
@@ -20,6 +21,7 @@ import random
 import base64
 import asyncio
 import subprocess
+import urllib.request
 from PIL import Image
 
 from google.oauth2 import service_account
@@ -36,6 +38,7 @@ os.makedirs(WORK_DIR, exist_ok=True)
 
 def get_clients():
     sa_info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+    print(f"[Auth] Service Account: {sa_info.get('client_email')}", flush=True)
     drive_creds = service_account.Credentials.from_service_account_info(
         sa_info, scopes=["https://www.googleapis.com/auth/drive"]
     )
@@ -76,29 +79,36 @@ def get_published_titles_from_drive(drive):
 
 def get_existing_channel_titles(youtube):
     titles = set()
-    ch = youtube.channels().list(part="contentDetails", mine=True).execute()
-    uploads_pl = ch["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    ch = youtube.channels().list(part="contentDetails,snippet", mine=True).execute()
+    ch_item = ch["items"][0]
+    print(f"[YouTube] Connected to: {ch_item['snippet']['title']} ({ch_item['id']})", flush=True)
+    uploads_pl = ch_item["contentDetails"]["relatedPlaylists"]["uploads"]
     req = youtube.playlistItems().list(part="snippet", playlistId=uploads_pl, maxResults=50)
     while req:
         resp = req.execute()
         for item in resp.get("items", []):
             titles.add(item["snippet"]["title"])
         req = youtube.playlistItems().list_next(req, resp)
+    print(f"[YouTube] Found {len(titles)} existing videos on channel.", flush=True)
     return titles
 
 
 def extract_images_from_latest_doc(drive):
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and mimeType = 'application/vnd.google-apps.document' and trashed = false"
-    docs = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=5, fields="files(id, name)").execute().get("files", [])
+    docs = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=8, fields="files(id, name)").execute().get("files", [])
+    print(f"[Drive] Found {len(docs)} Google Docs in Viral Hub.", flush=True)
     images_16_9 = []
     images_9_16 = []
+
     for doc in docs:
         if "PACK" not in doc["name"] and "PRODUCTION" not in doc["name"] and "DOCUMENTARY" not in doc["name"]:
             continue
+        print(f"[Drive Doc] Inspecting {doc['name']} ({doc['id']})...", flush=True)
         html = drive.files().export(fileId=doc["id"], mimeType="text/html").execute().decode("utf-8", errors="ignore")
-        matches = re.findall(r"data:image/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)", html)
-        for idx, (ext, b64) in enumerate(matches):
-            out = os.path.join(WORK_DIR, f"{doc['id']}_{idx}.{ext}")
+
+        b64_matches = re.findall(r"data:image/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)", html)
+        for idx, (ext, b64) in enumerate(b64_matches):
+            out = os.path.join(WORK_DIR, f"{doc['id']}_b64_{idx}.{ext}")
             with open(out, "wb") as f_out:
                 f_out.write(base64.b64decode(b64))
             with Image.open(out) as im:
@@ -107,9 +117,33 @@ def extract_images_from_latest_doc(drive):
                     images_16_9.append(out)
                 else:
                     images_9_16.append(out)
+
+        if not images_16_9 and not images_9_16:
+            url_matches = re.findall(r'<img[^>]+src="(https://[^"]+)"', html)
+            print(f"[Drive Doc] Found {len(url_matches)} remote <img> URLs in HTML export.", flush=True)
+            for idx, img_url in enumerate(url_matches):
+                try:
+                    clean_url = img_url.replace("&amp;", "&")
+                    req = urllib.request.Request(clean_url, headers={"User-Agent": "Mozilla/5.0"})
+                    with urllib.request.urlopen(req, timeout=30) as resp:
+                        img_bytes = resp.read()
+                    out = os.path.join(WORK_DIR, f"{doc['id']}_url_{idx}.jpg")
+                    with open(out, "wb") as f_out:
+                        f_out.write(img_bytes)
+                    with Image.open(out) as im:
+                        w, h = im.size
+                        im.convert("RGB").save(out, "JPEG", quality=92)
+                        if w >= h:
+                            images_16_9.append(out)
+                        else:
+                            images_9_16.append(out)
+                except Exception as ie:
+                    print(f"[Image Fetch Note] {ie}", flush=True)
+
         if images_16_9 or images_9_16:
-            print(f"[Drive Doc] Extracted {len(images_16_9)} widescreen & {len(images_9_16)} vertical visuals from {doc['name']}")
+            print(f"[Drive Doc] Ready: {len(images_16_9)} widescreen (16:9) & {len(images_9_16)} vertical (9:16) visuals.", flush=True)
             break
+
     return images_16_9, images_9_16
 
 
@@ -264,31 +298,39 @@ def verify_audio_stream(mp4_path):
 
 
 async def main():
+    print("=== LOTUS PATH V16 CLOUD RENDERER & PUBLISHER ===", flush=True)
     drive, youtube = get_clients()
     existing_titles = get_published_titles_from_drive(drive) | get_existing_channel_titles(youtube)
     imgs_16_9, imgs_9_16 = extract_images_from_latest_doc(drive)
 
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
     manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=3, fields="files(id, name)").execute().get("files", [])
+    print(f"[Drive] Found {len(manifests)} manifests.", flush=True)
     published_videos = []
 
     for mf in manifests:
+        print(f"[Manifest] Processing {mf['name']}...", flush=True)
         data = json.loads(drive.files().get_media(fileId=mf["id"]).execute().decode("utf-8"))
         for item in data.get("videos", []):
             title = sanitize_title(item.get("title", ""))
             if not title or title in existing_titles:
-                print(f"[Skip Duplicate] {title}")
+                print(f"[Skip Duplicate] {title}", flush=True)
                 continue
             segs = item.get("multi_voice_script_and_rapid_cuts") or item.get("spoken_script_and_1to1_captions") or []
             if not segs:
+                print(f"[Skip] No script segments for {title}", flush=True)
                 continue
             is_vert = "9:16" in item.get("format", "") or "Short" in item.get("format", "")
             pool = imgs_9_16 if (is_vert and imgs_9_16) else imgs_16_9
             if not pool:
+                print(f"[Error] Empty image pool for {title}", flush=True)
                 continue
+
             out_mp4 = os.path.join(WORK_DIR, f"{item.get('slot', 'video')}.mp4")
+            print(f"[Rendering] {title} ({'9:16' if is_vert else '16:9'})...", flush=True)
             await render_item(item.get("slot", "vid"), segs, pool, out_mp4, is_vert)
             verify_audio_stream(out_mp4)
+            print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
 
             body = {
                 "snippet": {
@@ -314,7 +356,7 @@ async def main():
             while resp is None:
                 _, resp = req.next_chunk()
             vid_id = resp["id"]
-            print(f"[PUBLISHED LIVE] {title} -> https://youtu.be/{vid_id}")
+            print(f"[PUBLISHED LIVE] {title} -> https://youtu.be/{vid_id}", flush=True)
 
             thumb_src = pool[0]
             thumb_jpg = os.path.join(WORK_DIR, f"{vid_id}_thumb.jpg")
@@ -341,7 +383,9 @@ async def main():
             mimetype="application/json"
         )
         drive.files().create(body={"name": rcpt_name, "parents": [VIRAL_HUB_FOLDER_ID]}, media_body=media).execute()
-        print(f"[Receipt Saved] {rcpt_name}")
+        print(f"[Receipt Saved] {rcpt_name}", flush=True)
+    else:
+        print("[Done] No new unpublished videos found in newest manifest.", flush=True)
 
 
 if __name__ == "__main__":
