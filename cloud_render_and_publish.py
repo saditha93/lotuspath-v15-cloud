@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Lotus Path V15 — 100% Cloud GitHub Actions Autonomous Renderer & YouTube Publisher
+Lotus Path V16 — 100% Cloud GitHub Actions Autonomous Renderer & YouTube Publisher
 - Zero Mac involvement (runs on Ubuntu Linux in GitHub Actions)
 - Reads latest YOUTUBE_AUTO_PUBLISH_MANIFEST_*.json & Google Docs from V8_INFINITE_REACH_VIRAL_HUB
 - Synthesizes Multi-Voice Edge Neural TTS (Christopher, Ryan, Guy, Jenny)
@@ -30,26 +30,17 @@ from googleapiclient.http import MediaFileUpload, MediaIoBaseUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v15"
+WORK_DIR = "/tmp/lotuspath_v16"
 os.makedirs(WORK_DIR, exist_ok=True)
-
-SEED_PUBLISHED_IDS = {
-    "uNIztfIm6ag", "m9xP5Kh0dB0", "sJklp3QOh2w",
-    "DMVoxAIy3Fw", "opjdeYRzrbs", "1mRdOwVJKWQ",
-    "yDK3QQt2dwA", "DkRvNNLHWTU", "xJaiJ-1r8L8", "3dVlM-noF94",
-    "CTP8Ow357Ss", "hmtH-oKUqhA", "1AvDEOn4Doc", "cYVziWtFLuY"
-}
 
 
 def get_clients():
-    # 1. Google Drive Client (Service Account)
     sa_info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
     drive_creds = service_account.Credentials.from_service_account_info(
         sa_info, scopes=["https://www.googleapis.com/auth/drive"]
     )
     drive = build("drive", "v3", credentials=drive_creds)
 
-    # 2. YouTube Client (OAuth2 Refresh Token)
     yt_creds = Credentials(
         token=None,
         refresh_token=os.environ["YT_REFRESH_TOKEN"],
@@ -102,12 +93,11 @@ def extract_images_from_latest_doc(drive):
     images_16_9 = []
     images_9_16 = []
     for doc in docs:
-        if "PRODUCTION" not in doc["name"] and "DOCUMENTARY" not in doc["name"]:
+        if "PACK" not in doc["name"] and "PRODUCTION" not in doc["name"] and "DOCUMENTARY" not in doc["name"]:
             continue
         html = drive.files().export(fileId=doc["id"], mimeType="text/html").execute().decode("utf-8", errors="ignore")
-
         matches = re.findall(r"data:image/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)", html)
-|---|
+        for idx, (ext, b64) in enumerate(matches):
             out = os.path.join(WORK_DIR, f"{doc['id']}_{idx}.{ext}")
             with open(out, "wb") as f_out:
                 f_out.write(base64.b64decode(b64))
@@ -174,19 +164,32 @@ def generate_6layer_sound(duration_sec, cut_times, buddha_cues, challenger_cues,
 def write_ass_captions(segments_info, out_ass, is_vertical):
     px, py = (1080, 1920) if is_vertical else (1920, 1080)
     fs, mv = (64, 260) if is_vertical else (54, 95)
-    lines = [f"[Script Info]\nScriptType: v4.00+\nPlayResX: {px}\nPlayResY: {py}\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: CinemaFloat,DejaVu Sans,{fs},&H00FAF7F0,&H0066D1FF,&H00101010,&H60000000,-1,0,0,0,100,100,1,0,1,3.5,2.5,2,60,60,{mv},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"]
-    def fmt(s): return f"{int(s//3600)}:{int((s%3600)//60):02d}:{s%60:05.2f}"
+    lines = [
+        f"[Script Info]\nScriptType: v4.00+\nPlayResX: {px}\nPlayResY: {py}\nScaledBorderAndShadow: yes\n\n"
+        f"[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: CinemaFloat,DejaVu Sans,{fs},&H00FAF7F0,&H0066D1FF,&H00101010,&H60000000,-1,0,0,0,100,100,1,0,1,3.5,2.5,2,60,60,{mv},1\n\n"
+        f"[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    ]
+    def fmt(s):
+        return f"{int(s//3600)}:{int((s%3600)//60):02d}:{s%60:05.2f}"
+
     for seg in segments_info:
         words = seg["text"].split()
-        if not words: continue
+        if not words:
+            continue
         tpw = seg["duration"] / len(words)
         for cs in range(0, len(words), 4):
             cw = words[cs:cs+4]
             for ai in range(len(cw)):
                 t0 = seg["start"] + (cs + ai) * tpw
-                styled = [r"{\c&H0066D1FF&\fscx112\fscy112}" + w.replace("{","").replace("}","") + r"{\c&H00FAF7F0&\fscx100\fscy100}" if i == ai else w.replace("{","").replace("}","") for i, w in enumerate(cw)]
+                styled = [
+                    r"{\c&H0066D1FF&\fscx112\fscy112}" + w.replace("{", "").replace("}", "") + r"{\c&H00FAF7F0&\fscx100\fscy100}"
+                    if i == ai else w.replace("{", "").replace("}", "")
+                    for i, w in enumerate(cw)
+                ]
                 lines.append(f"Dialogue: 0,{fmt(t0)},{fmt(t0+tpw)},CinemaFloat,,0,0,0,,{' '.join(styled)}\n")
-    with open(out_ass, "w", encoding="utf-8") as f: f.writelines(lines)
+    with open(out_ass, "w", encoding="utf-8") as f:
+        f.writelines(lines)
 
 
 async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertical):
@@ -195,21 +198,31 @@ async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertic
     curr = 0.0
     for idx, seg in enumerate(script_segments):
         text = seg.get("caption_1to1", "")
-        if not text: continue
+        if not text:
+            continue
         actor = seg.get("voice_actor", "Host")
-        voice, rate, pitch = ("en-GB-RyanNeural", "-8%", "-4Hz") if "Buddha" in actor else (("en-US-GuyNeural", "+2%", "+1Hz") if "Challenger" in actor or "Ananda" in actor else (("en-US-JennyNeural", "-2%", "-2Hz") if is_vertical else ("en-US-ChristopherNeural", "-5%", "-2Hz")))
-        if "Buddha" in actor: b_cues.append(curr)
-        elif "Challenger" in actor or "Ananda" in actor: c_cues.append(curr)
+        if "Buddha" in actor:
+            voice, rate, pitch = "en-GB-RyanNeural", "-8%", "-4Hz"
+            b_cues.append(curr)
+        elif "Challenger" in actor or "Ananda" in actor or "Angulimala" in actor:
+            voice, rate, pitch = "en-US-GuyNeural", "+2%", "+1Hz"
+            c_cues.append(curr)
+        elif is_vertical:
+            voice, rate, pitch = "en-US-JennyNeural", "-2%", "-2Hz"
+        else:
+            voice, rate, pitch = "en-US-ChristopherNeural", "-5%", "-2Hz"
+
         wav = os.path.join(WORK_DIR, f"{job_name}_{idx}.wav")
         dur = await synthesize_voice(text, wav, voice, rate, pitch)
         seg_dur = dur + 0.55
         pad_wav = os.path.join(WORK_DIR, f"{job_name}_{idx}_pad.wav")
         subprocess.run(["ffmpeg", "-y", "-i", wav, "-af", "apad=pad_dur=0.55", "-t", f"{seg_dur:.3f}", pad_wav], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         seg_wavs.append(pad_wav)
+
         num_cuts = max(2, int(seg_dur / (2.0 if is_vertical else 3.2)))
         sub_dur = seg_dur / num_cuts
         for s_i in range(num_cuts):
-            img = images_pool[(idx * 3 + s_i) % len(images_pool)]
+            img = images_pool[(idx * 2 + s_i) % len(images_pool)]
             sub_mp4 = os.path.join(WORK_DIR, f"{job_name}_{idx}_{s_i}.mp4")
             frames = max(24, int(sub_dur * 30))
             z = "min(zoom+0.0011,1.15)" if (idx + s_i) % 2 == 0 else "if(eq(on,1),1.15,max(1.0,zoom-0.0011))"
@@ -222,8 +235,10 @@ async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertic
 
     vlist = os.path.join(WORK_DIR, f"{job_name}_v.txt")
     alist = os.path.join(WORK_DIR, f"{job_name}_a.txt")
-    with open(vlist, "w") as f: f.writelines(f"file '{p}'\n" for p in seg_mp4s)
-    with open(alist, "w") as f: f.writelines(f"file '{p}'\n" for p in seg_wavs)
+    with open(vlist, "w") as f:
+        f.writelines(f"file '{p}'\n" for p in seg_mp4s)
+    with open(alist, "w") as f:
+        f.writelines(f"file '{p}'\n" for p in seg_wavs)
     raw_v = os.path.join(WORK_DIR, f"{job_name}_raw.mp4")
     full_a = os.path.join(WORK_DIR, f"{job_name}_voice.wav")
     bed_a = os.path.join(WORK_DIR, f"{job_name}_bed.wav")
@@ -240,7 +255,10 @@ async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertic
 
 
 def verify_audio_stream(mp4_path):
-    out = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "default=noprint_wrappers=1:nokey=1", mp4_path]).decode().strip()
+    out = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=codec_name", "-of", "default=noprint_wrappers=1:nokey=1", mp4_path
+    ]).decode().strip()
     if not out:
         raise RuntimeError(f"PRE-FLIGHT HALT: Missing audio stream in {mp4_path}")
 
@@ -273,30 +291,55 @@ async def main():
             verify_audio_stream(out_mp4)
 
             body = {
-                "snippet": {"title": title, "description": item.get("description", ""), "tags": item.get("tags", []), "categoryId": "27", "defaultLanguage": "en", "defaultAudioLanguage": "en"},
-                "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}
+                "snippet": {
+                    "title": title,
+                    "description": item.get("description", ""),
+                    "tags": item.get("tags", []),
+                    "categoryId": "27",
+                    "defaultLanguage": "en",
+                    "defaultAudioLanguage": "en"
+                },
+                "status": {
+                    "privacyStatus": "public",
+                    "selfDeclaredMadeForKids": False,
+                    "containsSyntheticMedia": True
+                }
             }
-            req = youtube.videos().insert(part="snippet,status", body=body, media_body=MediaFileUpload(out_mp4, chunksize=4*1024*1024, resumable=True))
+            req = youtube.videos().insert(
+                part="snippet,status",
+                body=body,
+                media_body=MediaFileUpload(out_mp4, chunksize=4*1024*1024, resumable=True)
+            )
             resp = None
             while resp is None:
                 _, resp = req.next_chunk()
             vid_id = resp["id"]
             print(f"[PUBLISHED LIVE] {title} -> https://youtu.be/{vid_id}")
 
-            # Compress and attach <2MB JPEG thumbnail
             thumb_src = pool[0]
             thumb_jpg = os.path.join(WORK_DIR, f"{vid_id}_thumb.jpg")
             with Image.open(thumb_src) as im:
                 im.convert("RGB").save(thumb_jpg, "JPEG", quality=85)
-            youtube.thumbnails().set(videoId=vid_id, media_body=MediaFileUpload(thumb_jpg, mimetype="image/jpeg")).execute()
+            youtube.thumbnails().set(
+                videoId=vid_id,
+                media_body=MediaFileUpload(thumb_jpg, mimetype="image/jpeg")
+            ).execute()
 
             existing_titles.add(title)
-            published_videos.append({"slot": item.get("slot"), "title": title, "video_id": vid_id, "url": f"https://youtu.be/{vid_id}"})
-        break  # Process newest manifest per run
+            published_videos.append({
+                "slot": item.get("slot"),
+                "title": title,
+                "video_id": vid_id,
+                "url": f"https://youtu.be/{vid_id}"
+            })
+        break
 
     if published_videos:
         rcpt_name = f"CLOUD_PUBLISH_RECEIPT_{time.strftime('%Y-%m-%d_%H%M')}.json"
-        media = MediaIoBaseUpload(io.BytesIO(json.dumps({"published_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "published_videos": published_videos}, indent=2).encode("utf-8")), mimetype="application/json")
+        media = MediaIoBaseUpload(
+            io.BytesIO(json.dumps({"published_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "published_videos": published_videos}, indent=2).encode("utf-8")),
+            mimetype="application/json"
+        )
         drive.files().create(body={"name": rcpt_name, "parents": [VIRAL_HUB_FOLDER_ID]}, media_body=media).execute()
         print(f"[Receipt Saved] {rcpt_name}")
 
