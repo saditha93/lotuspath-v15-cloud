@@ -180,13 +180,21 @@ def generate_6layer_sound(duration_sec, cut_times, buddha_cues, challenger_cues,
         drone = lfo * (0.15 * math.sin(2*math.pi*108*t) + 0.11 * math.sin(2*math.pi*162*t) + 0.08 * math.sin(2*math.pi*216*t))
         prev_n = 0.93 * prev_n + 0.07 * random.uniform(-1.0, 1.0)
         wind = prev_n * 0.08
-        cues = sum(math.exp(-(t-bt)*1.4) * 0.24 * math.sin(2*math.pi*528*(t-bt)) for bt in buddha_cues if 0 <= (t-bt) < 3.0)
-        cues += sum(math.exp(-(t-ct)*5.0) * 0.30 * math.sin(2*math.pi*65*(t-ct)) for ct in challenger_cues if 0 <= (t-ct) < 0.8)
-        whoosh = sum(math.exp(-(((t-ct)/0.12)**2)) * prev_n * 0.25 for ct in cut_times if -0.18 <= (t-ct) <= 0.28)
+        cues = 0.0
+        for bt in buddha_cues:
+            if 0.0 <= (t - bt) < 3.0:
+                cues += math.exp(-(t - bt) * 1.4) * 0.24 * math.sin(2 * math.pi * 528.0 * (t - bt))
+        for ct in challenger_cues:
+            if 0.0 <= (t - ct) < 0.8:
+                cues += math.exp(-(t - ct) * 5.0) * 0.30 * math.sin(2 * math.pi * 65.0 * (t - ct))
+        whoosh = 0.0
+        for ct in cut_times:
+            if -0.18 <= (t - ct) <= 0.28:
+                whoosh += math.exp(-(((t - ct) / 0.12) ** 2)) * prev_n * 0.25
         fade = min(1.0, max(0.0, ((total / sr) - t) / 1.2))
         vl = (bowl + drone + wind + cues + whoosh) * fade * 0.62
-        vr = (bowl*0.96 + drone*1.04 - wind + cues + whoosh) * fade * 0.62
-        buf.extend(struct.pack("<hh", max(-32767, min(32767, int(vl*32767))), max(-32767, min(32767, int(vr*32767)))))
+        vr = (bowl * 0.96 + drone * 1.04 - wind + cues + whoosh) * fade * 0.62
+        buf.extend(struct.pack("<hh", max(-32767, min(32767, int(vl * 32767))), max(-32767, min(32767, int(vr * 32767)))))
         if len(buf) >= 65536:
             w.writeframesraw(buf)
             buf.clear()
