@@ -1,0 +1,28 @@
+name: Lotus Path V15 Every-8-Hours Cloud Renderer & Publisher
+
+on:
+  schedule:
+    - cron: '15 */8 * * *'
+  workflow_dispatch:
+
+jobs:
+  render-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install FFmpeg, Fonts & Python Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libass9 fonts-dejavu-core fonts-liberation
+          pip install edge-tts pillow google-api-python-client google-auth google-auth-oauthlib
+      - name: Run V15 Cloud Production & YouTube Auto-Publisher
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: python cloud_render_and_publish.py
