@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-Lotus Path V16 — 100% Cloud GitHub Actions Autonomous Renderer & YouTube Publisher
-- Zero Mac involvement (runs on Ubuntu Linux in GitHub Actions)
+Lotus Path V16.1 — Fast 100% Cloud GitHub Actions Renderer & YouTube Publisher
+- Zero Mac involvement (runs on Ubuntu Linux in GitHub Actions in ~6-8 mins)
 - Reads latest YOUTUBE_AUTO_PUBLISH_MANIFEST_*.json & Google Docs from V8_INFINITE_REACH_VIRAL_HUB
-- Extracts BOTH base64 data:image AND https://lh* Google Docs <img> URLs
-- Synthesizes Multi-Voice Edge Neural TTS (Christopher, Ryan, Guy, Jenny)
-- Mixes 6-Layer Dynamic Soundscape + 1:1 #FFD166 Floating Captions + 1-3s Rapid Cuts
-- Enforces Pre-Flight Audio Verification, <=100-char Title Sanitizer, <2MB JPEG Thumbnails & Zero Duplicates
+- Sanitizes both title AND description (strips '<' and '>' which YouTube API rejects with 400 invalidDescription)
+- Fast 1080p zoompan pipeline (-preset ultrafast on sub-clips) so GitHub Free 2,000 mins/month never runs out
+- Safe try/except around Drive receipt upload so Service Account quota limits never fail the job
 """
 
 import os
@@ -57,23 +56,31 @@ def get_clients():
 
 
 def sanitize_title(raw_title):
-    t = (raw_title or "").replace("<", "").replace(">", "").strip()
+    t = (raw_title or "").replace("->", " to ").replace("<", "").replace(">", "").strip()
     return (t[:97].rstrip() + "...") if len(t) > 100 else t
+
+
+def sanitize_description(raw_desc):
+    d = (raw_desc or "").replace("->", " to ").replace("<-", " from ").replace("<", "").replace(">", "").strip()
+    return d[:4900]
 
 
 def get_published_titles_from_drive(drive):
     titles = set()
-    q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'CLOUD_PUBLISH_RECEIPT_' and trashed = false"
-    res = drive.files().list(q=q, fields="files(id, name)").execute()
-    for f in res.get("files", []):
-        try:
-            content = drive.files().get_media(fileId=f["id"]).execute().decode("utf-8")
-            data = json.loads(content)
-            for v in data.get("published_videos", []):
-                if v.get("title"):
-                    titles.add(v["title"])
-        except Exception:
-            pass
+    try:
+        q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'CLOUD_PUBLISH_RECEIPT_' and trashed = false"
+        res = drive.files().list(q=q, fields="files(id, name)").execute()
+        for f in res.get("files", []):
+            try:
+                content = drive.files().get_media(fileId=f["id"]).execute().decode("utf-8")
+                data = json.loads(content)
+                for v in data.get("published_videos", []):
+                    if v.get("title"):
+                        titles.add(v["title"])
+            except Exception:
+                pass
+    except Exception as e:
+        print(f"[Drive Receipt Check Note] {e}", flush=True)
     return titles
 
 
@@ -236,20 +243,21 @@ def write_ass_captions(segments_info, out_ass, is_vertical):
 
 async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertical):
     w, h = (1080, 1920) if is_vertical else (1920, 1080)
+    sw, sh = (1296, 2304) if is_vertical else (2304, 1296)
     seg_wavs, seg_mp4s, seg_info, cut_times, b_cues, c_cues = [], [], [], [], [], []
     curr = 0.0
     for idx, seg in enumerate(script_segments):
-        text = seg.get("caption_1to1", "")
+        text = seg.get("caption_1to1") or seg.get("text") or ""
         if not text:
             continue
-        actor = seg.get("voice_actor", "Host")
-        if "Buddha" in actor:
+        actor = seg.get("voice_actor") or seg.get("voice") or "Host"
+        if "Buddha" in actor or "Ryan" in actor:
             voice, rate, pitch = "en-GB-RyanNeural", "-8%", "-4Hz"
             b_cues.append(curr)
-        elif "Challenger" in actor or "Ananda" in actor or "Angulimala" in actor:
+        elif "Challenger" in actor or "Ananda" in actor or "Angulimala" in actor or "Guy" in actor:
             voice, rate, pitch = "en-US-GuyNeural", "+2%", "+1Hz"
             c_cues.append(curr)
-        elif is_vertical:
+        elif is_vertical or "Jenny" in actor:
             voice, rate, pitch = "en-US-JennyNeural", "-2%", "-2Hz"
         else:
             voice, rate, pitch = "en-US-ChristopherNeural", "-5%", "-2Hz"
@@ -261,15 +269,15 @@ async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertic
         subprocess.run(["ffmpeg", "-y", "-i", wav, "-af", "apad=pad_dur=0.55", "-t", f"{seg_dur:.3f}", pad_wav], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         seg_wavs.append(pad_wav)
 
-        num_cuts = max(2, int(seg_dur / (2.0 if is_vertical else 3.2)))
+        num_cuts = max(2, int(seg_dur / (2.0 if is_vertical else 3.5)))
         sub_dur = seg_dur / num_cuts
         for s_i in range(num_cuts):
             img = images_pool[(idx * 2 + s_i) % len(images_pool)]
             sub_mp4 = os.path.join(WORK_DIR, f"{job_name}_{idx}_{s_i}.mp4")
             frames = max(24, int(sub_dur * 30))
-            z = "min(zoom+0.0011,1.15)" if (idx + s_i) % 2 == 0 else "if(eq(on,1),1.15,max(1.0,zoom-0.0011))"
-            vf = f"scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={w}x{h}:fps=30,format=yuv420p"
-            subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", img, "-vf", vf, "-t", f"{sub_dur:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", sub_mp4], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            z = "min(zoom+0.0011,1.14)" if (idx + s_i) % 2 == 0 else "if(eq(on,1),1.14,max(1.0,zoom-0.0011))"
+            vf = f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={w}x{h}:fps=30,format=yuv420p"
+            subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", img, "-vf", vf, "-t", f"{sub_dur:.3f}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "21", sub_mp4], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             seg_mp4s.append(sub_mp4)
             cut_times.append(curr + (s_i + 1) * sub_dur)
         seg_info.append({"start": curr, "duration": dur, "text": text})
@@ -292,7 +300,7 @@ async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertic
     subprocess.run([
         "ffmpeg", "-y", "-i", raw_v, "-i", full_a, "-i", bed_a,
         "-filter_complex", f"[0:v]ass='{ass_p}'[vout];[1:a]volume=1.0[va];[2:a]volume=0.48[ba];[va][ba]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-        "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", out_mp4
+        "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", out_mp4
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -306,7 +314,7 @@ def verify_audio_stream(mp4_path):
 
 
 async def main():
-    print("=== LOTUS PATH V16 CLOUD RENDERER & PUBLISHER ===", flush=True)
+    print("=== LOTUS PATH V16.1 CLOUD RENDERER & PUBLISHER ===", flush=True)
     drive, youtube = get_clients()
     existing_titles = get_published_titles_from_drive(drive) | get_existing_channel_titles(youtube)
     imgs_16_9, imgs_9_16 = extract_images_from_latest_doc(drive)
@@ -324,11 +332,12 @@ async def main():
             if not title or title in existing_titles:
                 print(f"[Skip Duplicate] {title}", flush=True)
                 continue
-            segs = item.get("multi_voice_script_and_rapid_cuts") or item.get("spoken_script_and_1to1_captions") or []
+            segs = item.get("multi_voice_script_and_rapid_cuts") or item.get("multi_voice_segments") or item.get("spoken_script_and_1to1_captions") or []
             if not segs:
                 print(f"[Skip] No script segments for {title}", flush=True)
                 continue
-            is_vert = "9:16" in item.get("format", "") or "Short" in item.get("format", "")
+            fmt_str = (item.get("format") or "") + " " + (item.get("aspect_ratio") or "")
+            is_vert = "9:16" in fmt_str or "Short" in fmt_str
             pool = imgs_9_16 if (is_vert and imgs_9_16) else imgs_16_9
             if not pool:
                 print(f"[Error] Empty image pool for {title}", flush=True)
@@ -340,11 +349,12 @@ async def main():
             verify_audio_stream(out_mp4)
             print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
 
+            clean_tags = [t.replace("<", "").replace(">", "").strip() for t in item.get("tags", []) if t.strip()]
             body = {
                 "snippet": {
                     "title": title,
-                    "description": item.get("description", ""),
-                    "tags": item.get("tags", []),
+                    "description": sanitize_description(item.get("description", "")),
+                    "tags": clean_tags,
                     "categoryId": "27",
                     "defaultLanguage": "en",
                     "defaultAudioLanguage": "en"
@@ -385,13 +395,16 @@ async def main():
         break
 
     if published_videos:
-        rcpt_name = f"CLOUD_PUBLISH_RECEIPT_{time.strftime('%Y-%m-%d_%H%M')}.json"
-        media = MediaIoBaseUpload(
-            io.BytesIO(json.dumps({"published_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "published_videos": published_videos}, indent=2).encode("utf-8")),
-            mimetype="application/json"
-        )
-        drive.files().create(body={"name": rcpt_name, "parents": [VIRAL_HUB_FOLDER_ID]}, media_body=media).execute()
-        print(f"[Receipt Saved] {rcpt_name}", flush=True)
+        try:
+            rcpt_name = f"CLOUD_PUBLISH_RECEIPT_{time.strftime('%Y-%m-%d_%H%M')}.json"
+            media = MediaIoBaseUpload(
+                io.BytesIO(json.dumps({"published_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "published_videos": published_videos}, indent=2).encode("utf-8")),
+                mimetype="application/json"
+            )
+            drive.files().create(body={"name": rcpt_name, "parents": [VIRAL_HUB_FOLDER_ID]}, media_body=media, supportsAllDrives=True).execute()
+            print(f"[Receipt Saved] {rcpt_name}", flush=True)
+        except Exception as e:
+            print(f"[Receipt Note] Videos published live on YouTube; skipped Drive receipt write ({e})", flush=True)
     else:
         print("[Done] No new unpublished videos found in newest manifest.", flush=True)
 
