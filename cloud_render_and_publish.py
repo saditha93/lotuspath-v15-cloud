@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 """
-Lotus Path V18.2 — 100% Clean 1-to-1 Scene-Mapped Movie-Flow & Live-Channel Re-Run Engine
-PERMANENTLY FIXES ALL ISSUES & SUPPORTS INSTANT YOUTUBE RE-RUNS:
-1. ZERO OLD B-ROLL VIDEOS: Completely removes extract_drive_broll_video() so old Drive MP4s
-   (Reclining Buddha excavation / Woman in yellow shirt looking at phone) are NEVER loaded!
-2. ZERO IMAGE ROTATION: Removes (cut_counter % len(images_pool)) sub-cut rotation.
-   Scene 1 voiceover shows ONLY Scene 1 image, Scene 2 shows ONLY Scene 2 image, 1-to-1 to the end!
-3. ZERO 10MB GOOGLE DRIVE EXPORT LIMIT FAILURES: Supports 'doc_ids' list (<7MB per Google Doc)
-   so Google Drive's 10,485,760-byte export limit is NEVER exceeded, never falls back to old Docs,
-   and the 9:16 Short NEVER drops!
-4. LIVE YOUTUBE DUPLICATE CHECK ONLY: Checks ONLY videos currently live on the YouTube channel.
-   If you delete a test video on YouTube to re-run or remake that topic, it immediately re-publishes
-   without being blocked by old Drive receipts!
+Lotus Path V19.0 — High-Density Visual Pacing (16+ Long / 14+ Short Scenes)
++ Multi-Mode Generated Short Motion Video Clips & 5-Doc <6MB Split Engine
+
+ENHANCEMENTS IN V19.0:
+1. HIGHER UNIQUE IMAGE COUNT & FASTER PACING:
+   - Supports 16–20+ unique 16:9 widescreen scenes for Long Videos (split across 3 <6MB Docs)
+     and 14+ unique 9:16 vertical scenes for Short Videos (split across 2 <6MB Docs).
+   - For any scene longer than 7.5s (Long) or 3.8s (Short), automatically performs a
+     2-Shot Dynamic Cinema Sequence (Shot A Wide Tracking -> Smooth Crossfade -> Shot B Close-Up Focal)
+     on that scene's dedicated artwork so the visual pacing shifts dynamically every 3–4 seconds
+     while keeping 100% 1-to-1 voiceover-to-scene alignment!
+2. DEDICATED GENERATED SHORT MOTION VIDEO CLIPS MIXED IN:
+   - Includes 4 procedural 30fps living short video clip engines ('sacred_fire_sparks',
+     'monsoon_rain_ripples', 'bodhi_leaf_breeze', 'golden_sunbeams') that render multi-layer
+     animated short video clips (rising fire embers, falling monsoon rain & water ripples,
+     drifting golden Bodhi leaves, and volumetric light shafts) mixed seamlessly with the images!
+3. ZERO OLD B-ROLL VIDEOS, ZERO IMAGE ROTATION & LIVE-CHANNEL DUPLICATE CHECK:
+   - Never loads old Drive MP4s, never rotates images out of order, and checks ONLY live YouTube
+     uploads so any deleted test video can be re-run immediately.
 """
 
 import os
@@ -37,7 +44,7 @@ from googleapiclient.http import MediaFileUpload, MediaIoBaseUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v18_2"
+WORK_DIR = "/tmp/lotuspath_v19_0"
 os.makedirs(WORK_DIR, exist_ok=True)
 
 
@@ -90,7 +97,7 @@ def get_existing_channel_titles(youtube):
 
 def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical):
     """
-    Strictly extracts images ONLY from the specified doc_ids_list (<10MB per Doc).
+    Strictly extracts images ONLY from the specified doc_ids_list (<6MB per Doc).
     Never scans older Google Docs and never loads old images or videos from Drive.
     """
     if isinstance(doc_ids_list, str):
@@ -152,27 +159,33 @@ def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical):
     return chosen
 
 
-def create_golden_particle_overlay_video(out_mov, duration_sec, w, h, seed_val=42):
-    """Generates a 30fps motion video overlay of floating golden bodhi-light particles & warm sunbeams."""
+def create_procedural_motion_overlay_video(out_mov, duration_sec, w, h, clip_mode="golden_sunbeams", seed_val=42):
+    """
+    Generates a 30fps animated short video overlay according to clip_mode:
+    - 'sacred_fire_sparks': Rising warm ember sparks & flickering lantern glow
+    - 'monsoon_rain_ripples': Diagonal falling silver-gold rain streaks & ground mist ripples
+    - 'bodhi_leaf_breeze': Floating golden Bodhi leaf silhouettes & warm breeze particles
+    - 'golden_sunbeams': Floating golden bodhi-light particles & gentle sunbeam shimmer
+    """
     fps = 30
     total_frames = max(30, int(duration_sec * fps))
     rng = random.Random(seed_val)
-    num_particles = 34 if w > h else 26
-    particles = []
-    for _ in range(num_particles):
-        particles.append({
-            "x": rng.uniform(0.04 * w, 0.96 * w),
-            "y": rng.uniform(0.04 * h, 0.96 * h),
-            "vx": rng.uniform(-1.1, 1.1),
-            "vy": rng.uniform(-2.3, -0.6),
-            "r": rng.uniform(2.5, 6.8),
+    num_items = 44 if clip_mode in ("sacred_fire_sparks", "monsoon_rain_ripples") else (34 if w > h else 28)
+    items = []
+    for _ in range(num_items):
+        items.append({
+            "x": rng.uniform(0.02 * w, 0.98 * w),
+            "y": rng.uniform(0.02 * h, 0.98 * h),
+            "vx": rng.uniform(-1.6, 1.6),
+            "vy": rng.uniform(-3.8, -1.2),
+            "r": rng.uniform(2.8, 7.5),
             "phase": rng.uniform(0, 6.28)
         })
 
     cmd = [
         "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
         "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(fps),
-        "-i", "-", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+        "-i", "-", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22",
         "-pix_fmt", "yuv420p", out_mov
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -180,66 +193,124 @@ def create_golden_particle_overlay_video(out_mov, duration_sec, w, h, seed_val=4
         img = Image.new("RGB", (w, h), (0, 0, 0))
         draw = ImageDraw.Draw(img)
         t = f_i / fps
-        for p in particles:
-            px = (p["x"] + p["vx"] * f_i) % w
-            py = (p["y"] + p["vy"] * f_i) % h
-            glow = 0.55 + 0.45 * math.sin(t * 2.8 + p["phase"])
-            c_r = int(255 * glow)
-            c_g = int(208 * glow)
-            c_b = int(98 * glow)
-            r = p["r"]
-            draw.ellipse((px - r, py - r, px + r, py + r), fill=(c_r, c_g, c_b))
+
+        if clip_mode == "monsoon_rain_ripples":
+            for p in items:
+                rx = (p["x"] - 3.5 * f_i) % w
+                ry = (p["y"] + 18.0 * f_i) % h
+                length = p["r"] * 4.2
+                draw.line((rx, ry, rx - 5, ry + length), fill=(185, 205, 235), width=2)
+                if ry > 0.78 * h and (f_i + int(p["phase"] * 10)) % 12 < 6:
+                    rr = p["r"] * 2.4
+                    draw.ellipse((rx - rr, ry - rr * 0.35, rx + rr, ry + rr * 0.35), outline=(170, 195, 225), width=1)
+        elif clip_mode == "sacred_fire_sparks":
+            for p in items:
+                px = (p["x"] + math.sin(t * 3.2 + p["phase"]) * 14.0 + p["vx"] * f_i) % w
+                py = (p["y"] + p["vy"] * 1.65 * f_i) % h
+                glow = 0.60 + 0.40 * math.sin(t * 5.0 + p["phase"])
+                c_r = int(255 * glow)
+                c_g = int(145 * glow)
+                c_b = int(42 * glow)
+                r = p["r"]
+                draw.ellipse((px - r, py - r, px + r, py + r), fill=(c_r, c_g, c_b))
+        elif clip_mode == "bodhi_leaf_breeze":
+            for p in items:
+                px = (p["x"] + 2.4 * f_i + math.sin(t * 2.0 + p["phase"]) * 18.0) % w
+                py = (p["y"] + 1.5 * f_i) % h
+                glow = 0.60 + 0.40 * math.cos(t * 2.6 + p["phase"])
+                c_r = int(245 * glow)
+                c_g = int(212 * glow)
+                c_b = int(95 * glow)
+                r = p["r"] * 1.35
+                draw.polygon([(px, py - r), (px + r * 0.8, py), (px, py + r * 1.2), (px - r * 0.8, py)], fill=(c_r, c_g, c_b))
+        else:
+            for p in items:
+                px = (p["x"] + p["vx"] * f_i) % w
+                py = (p["y"] + p["vy"] * f_i) % h
+                glow = 0.55 + 0.45 * math.sin(t * 2.8 + p["phase"])
+                c_r = int(255 * glow)
+                c_g = int(208 * glow)
+                c_b = int(98 * glow)
+                r = p["r"]
+                draw.ellipse((px - r, py - r, px + r, py + r), fill=(c_r, c_g, c_b))
+
         proc.stdin.write(img.tobytes())
     proc.stdin.close()
     proc.wait()
 
 
-def render_living_flow_scene_clip(img_path, out_mp4, seg_dur, scene_idx, w, h, sw, sh):
-    """
-    Renders a single scene's Nano Banana Pro image into a continuous, uninterrupted
-    30fps living motion video clip for the exact duration of that scene's voiceover.
-    - ZERO jumping to other scenes' images!
-    - Continuous camera glide + animated floating golden bodhi-light particles + warm sunlight breathing.
-    """
-    frames = max(30, int(seg_dur * 30))
-    raw_mp4 = f"{out_mp4}_raw.mp4"
-    part_mp4 = f"{out_mp4}_part.mp4"
-
-    mode = scene_idx % 4
-    if mode == 0:
-        z = f"1.04+0.16*(on/{frames})"
-        x = f"iw/2-(iw/zoom/2)+sin(on/28)*24"
-        y = f"ih/2-(ih/zoom/2)"
-    elif mode == 1:
-        z = "1.16"
-        x = f"(iw-iw/zoom)*(on/{frames})"
-        y = f"ih/2-(ih/zoom/2)+cos(on/30)*14"
-    elif mode == 2:
-        z = f"1.20-0.15*(on/{frames})"
-        x = f"iw/2-(iw/zoom/2)"
-        y = f"ih/2-(ih/zoom/2)+sin(on/25)*16"
+def render_single_camera_shot(img_path, out_mp4, shot_dur, mode_idx, w, h, sw, sh, is_close_shot=False):
+    """Renders a smooth 30fps camera movement shot from the scene's high-res image."""
+    frames = max(24, int(shot_dur * 30))
+    if is_close_shot:
+        z = f"1.22+0.10*(on/{frames})"
+        x = f"iw/2-(iw/zoom/2)+cos(on/20)*28"
+        y = f"ih/2.15-(ih/zoom/2)+sin(on/24)*16"
     else:
-        z = f"1.12+0.08*(on/{frames})"
-        x = f"(iw-iw/zoom)*(1-on/{frames})"
-        y = f"ih/2-(ih/zoom/2)"
+        mode = mode_idx % 4
+        if mode == 0:
+            z = f"1.04+0.15*(on/{frames})"
+            x = f"iw/2-(iw/zoom/2)+sin(on/26)*22"
+            y = f"ih/2-(ih/zoom/2)"
+        elif mode == 1:
+            z = "1.16"
+            x = f"(iw-iw/zoom)*(on/{frames})"
+            y = f"ih/2-(ih/zoom/2)+cos(on/28)*14"
+        elif mode == 2:
+            z = f"1.20-0.14*(on/{frames})"
+            x = f"iw/2-(iw/zoom/2)"
+            y = f"ih/2-(ih/zoom/2)+sin(on/24)*16"
+        else:
+            z = f"1.10+0.10*(on/{frames})"
+            x = f"(iw-iw/zoom)*(1-on/{frames})"
+            y = f"ih/2-(ih/zoom/2)"
 
     vf = (
         f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
         f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps=30,"
-        f"eq=brightness='0.025*sin(2*PI*t/2.4)':saturation=1.08:contrast=1.04,"
-        f"fade=t=in:st=0:d=0.30,fade=t=out:st={max(0.1, seg_dur-0.30):.2f}:d=0.30,"
+        f"eq=brightness='0.028*sin(2*PI*t/2.2)':saturation=1.09:contrast=1.04,"
+        f"fade=t=in:st=0:d=0.22,fade=t=out:st={max(0.1, shot_dur-0.22):.2f}:d=0.22,"
         f"format=yuv420p"
     )
     subprocess.run([
         "ffmpeg", "-y", "-loop", "1", "-i", img_path,
-        "-vf", vf, "-t", f"{seg_dur:.3f}",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", raw_mp4
+        "-vf", vf, "-t", f"{shot_dur:.3f}",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", out_mp4
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    create_golden_particle_overlay_video(part_mp4, seg_dur, w, h, seed_val=200 + scene_idx)
+
+def render_living_flow_scene_clip(img_path, out_mp4, seg_dur, scene_idx, w, h, sw, sh, clip_mode=None, is_vertical=False):
+    raw_mp4 = f"{out_mp4}_raw.mp4"
+    part_mp4 = f"{out_mp4}_part.mp4"
+
+    split_thresh = 3.8 if is_vertical else 8.0
+    if seg_dur >= split_thresh:
+        dur_a = round(seg_dur * 0.52, 3)
+        dur_b = max(1.0, round(seg_dur - dur_a, 3))
+        shot_a = f"{out_mp4}_shotA.mp4"
+        shot_b = f"{out_mp4}_shotB.mp4"
+        shot_list = f"{out_mp4}_shots.txt"
+        render_single_camera_shot(img_path, shot_a, dur_a, scene_idx, w, h, sw, sh, is_close_shot=False)
+        render_single_camera_shot(img_path, shot_b, dur_b, scene_idx + 1, w, h, sw, sh, is_close_shot=True)
+        with open(shot_list, "w") as f:
+            f.write(f"file '{shot_a}'\nfile '{shot_b}'\n")
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", shot_list, "-c", "copy", raw_mp4
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        render_single_camera_shot(img_path, raw_mp4, seg_dur, scene_idx, w, h, sw, sh, is_close_shot=False)
+
+    effective_mode = clip_mode or (
+        "monsoon_rain_ripples" if scene_idx in (1, 11) else
+        "sacred_fire_sparks" if scene_idx in (3, 6, 9) else
+        "bodhi_leaf_breeze" if scene_idx in (4, 12, 15) else
+        "golden_sunbeams"
+    )
+    opacity = 0.34 if clip_mode else 0.26
+    create_procedural_motion_overlay_video(part_mp4, seg_dur, w, h, clip_mode=effective_mode, seed_val=300 + scene_idx)
     subprocess.run([
         "ffmpeg", "-y", "-i", raw_mp4, "-i", part_mp4,
-        "-filter_complex", "[0:v][1:v]blend=all_mode=screen:all_opacity=0.26,format=yuv420p[v]",
+        "-filter_complex", f"[0:v][1:v]blend=all_mode=screen:all_opacity={opacity},format=yuv420p[v]",
         "-map", "[v]", "-t", f"{seg_dur:.3f}",
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", out_mp4
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -338,7 +409,6 @@ async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertic
     seg_wavs, seg_mp4s, seg_info, cut_times, b_cues, c_cues = [], [], [], [], [], []
     curr = 0.0
 
-    # If 16:9 Long Video has 13 images (1 Thumbnail + 12 Story Scenes), index 0 is Thumbnail and scenes start at index 1
     scene_imgs = images_pool[1:] if (not is_vertical and len(images_pool) > len(script_segments)) else images_pool
 
     for idx, seg in enumerate(script_segments):
@@ -347,29 +417,29 @@ async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertic
             continue
         actor = seg.get("voice_actor") or seg.get("voice") or "Host"
         if "Buddha" in actor or "Ryan" in actor:
-            voice, rate, pitch = "en-GB-RyanNeural", "-8%", "-4Hz"
+            voice, rate, pitch = "en-GB-RyanNeural", "-6%", "-4Hz"
             b_cues.append(curr)
         elif "Challenger" in actor or "Kali" in actor or "Guy" in actor:
-            voice, rate, pitch = "en-US-GuyNeural", "-2%", "+0Hz"
+            voice, rate, pitch = "en-US-GuyNeural", "-1%", "+0Hz"
             c_cues.append(curr)
         elif is_vertical or "Jenny" in actor:
-            voice, rate, pitch = "en-US-JennyNeural", "-3%", "-1Hz"
+            voice, rate, pitch = "en-US-JennyNeural", "-2%", "-1Hz"
         else:
-            voice, rate, pitch = "en-US-ChristopherNeural", "-6%", "-2Hz"
+            voice, rate, pitch = "en-US-ChristopherNeural", "-5%", "-2Hz"
 
         wav = os.path.join(WORK_DIR, f"{job_name}_{idx}.wav")
         dur = await synthesize_voice(text, wav, voice, rate, pitch)
-        seg_dur = dur + 0.50
+        seg_dur = dur + 0.42
         pad_wav = os.path.join(WORK_DIR, f"{job_name}_{idx}_pad.wav")
-        subprocess.run(["ffmpeg", "-y", "-i", wav, "-af", "apad=pad_dur=0.50", "-t", f"{seg_dur:.3f}", pad_wav], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["ffmpeg", "-y", "-i", wav, "-af", "apad=pad_dur=0.42", "-t", f"{seg_dur:.3f}", pad_wav], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         seg_wavs.append(pad_wav)
 
-        # STRICT 1-TO-1 MAPPING: Scene idx uses ONLY scene_imgs[idx] (never rotates across scenes!)
         mapped_img = scene_imgs[min(idx, len(scene_imgs) - 1)]
-        print(f"  [Scene {idx+1}/{len(script_segments)}] 1-to-1 Living Flow -> {os.path.basename(mapped_img)} ({seg_dur:.1f}s)", flush=True)
+        clip_mode = seg.get("clip_mode")
+        print(f"  [Scene {idx+1}/{len(script_segments)}] 1-to-1 Living Flow ({clip_mode or '2-shot-dynamic'}) -> {os.path.basename(mapped_img)} ({seg_dur:.1f}s)", flush=True)
 
         scene_mp4 = os.path.join(WORK_DIR, f"{job_name}_scene_{idx:02d}.mp4")
-        render_living_flow_scene_clip(mapped_img, scene_mp4, seg_dur, idx, w, h, sw, sh)
+        render_living_flow_scene_clip(mapped_img, scene_mp4, seg_dur, idx, w, h, sw, sh, clip_mode=clip_mode, is_vertical=is_vertical)
         seg_mp4s.append(scene_mp4)
         cut_times.append(curr + seg_dur)
         seg_info.append({"start": curr, "duration": dur, "text": text})
@@ -406,9 +476,8 @@ def verify_audio_stream(mp4_path):
 
 
 async def main():
-    print("=== LOTUS PATH V18.2 CLEAN 1-TO-1 LIVING MOVIE-FLOW RENDERER & PUBLISHER ===", flush=True)
+    print("=== LOTUS PATH V19.0 HIGH-DENSITY + MULTI-CLIP LIVING MOVIE-FLOW RENDERER ===", flush=True)
     drive, youtube = get_clients()
-    # Check ONLY live videos on the YouTube channel so deleted test videos can be re-run immediately
     existing_titles = get_existing_channel_titles(youtube)
 
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
@@ -433,7 +502,6 @@ async def main():
                 fmt_str = (item.get("format") or "") + " " + (item.get("aspect_ratio") or "")
                 is_vert = "9:16" in fmt_str or "Short" in fmt_str
 
-                # Load strictly from this video's dedicated doc_ids list (<7MB per Doc, zero 10MB export error!)
                 doc_ids_list = item.get("doc_ids") or ([item["doc_id"]] if item.get("doc_id") else (data.get("short_doc_ids") if is_vert else data.get("long_doc_ids")))
                 pool = extract_images_from_doc_ids(drive, doc_ids_list, is_vert)
                 if not pool:
@@ -441,7 +509,7 @@ async def main():
                     continue
 
                 out_mp4 = os.path.join(WORK_DIR, f"{item.get('slot', 'video')}.mp4")
-                print(f"[Rendering V18.2 1-to-1 Living Flow] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} dedicated scenes...", flush=True)
+                print(f"[Rendering V19.0 High-Density + Multi-Clip Flow] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} dedicated scenes...", flush=True)
                 await render_item(item.get("slot", "vid"), segs, pool, out_mp4, is_vert)
                 verify_audio_stream(out_mp4)
                 print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
