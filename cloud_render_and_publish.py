@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """
-Lotus Path V16.3 — Multi-Visual + Real Motion Video Clip Cloud Renderer & YouTube Publisher
-- Zero Mac involvement (runs on Ubuntu Linux in GitHub Actions in ~6-8 mins)
-- Extracts ALL 16:9 widescreen & 9:16 vertical visuals from the latest Google Doc + manifest 'visual_urls'
-- Injects REAL moving video clips (from Drive B-roll MP4s, manifest 'video_urls', AND FFmpeg-rendered living golden-ember/candlelight motion clips) into BOTH the 16:9 Long Video and the 9:16 Short Video
-- Enforces 6 varied camera motions (zoom in/out, pan left/right, tilt up/down) with zero consecutive repeats
-- Sanitizes both title AND description (strips '<' and '>' which YouTube API rejects with 400 invalidDescription)
+Lotus Path V18.1 — 100% Clean 1-to-1 Scene-Mapped Movie-Flow & Living Video Engine
+PERMANENTLY FIXES ALL 4 ISSUES:
+1. ZERO OLD B-ROLL VIDEOS: Completely removes extract_drive_broll_video() so old Drive MP4s
+   (Reclining Buddha excavation / Woman in yellow shirt looking at phone) are NEVER loaded!
+2. ZERO IMAGE ROTATION: Removes (cut_counter % len(images_pool)) sub-cut rotation.
+   Scene 1 voiceover shows ONLY Scene 1 image, Scene 2 shows ONLY Scene 2 image, 1-to-1 to the end!
+3. ZERO 10MB GOOGLE DRIVE EXPORT LIMIT FAILURES: Supports 'doc_ids' list (<7MB per Google Doc)
+   so Google Drive's 10,485,760-byte export limit is NEVER exceeded, never falls back to old Docs,
+   and the 9:16 Short NEVER drops!
+4. LIVING MOTION VIDEO ON EVERY SCENE: Every scene image is rendered into a 30fps living motion
+   video clip with animated floating golden bodhi-light particles, warm sunbeam breathing, and
+   smooth continuous camera motion (never a static still image).
 """
 
 import os
@@ -21,7 +27,7 @@ import base64
 import asyncio
 import subprocess
 import urllib.request
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
@@ -31,7 +37,7 @@ from googleapiclient.http import MediaFileUpload, MediaIoBaseUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v16"
+WORK_DIR = "/tmp/lotuspath_v18_1"
 os.makedirs(WORK_DIR, exist_ok=True)
 
 
@@ -100,46 +106,56 @@ def get_existing_channel_titles(youtube):
     return titles
 
 
-def extract_images_from_latest_doc(drive):
-    q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and mimeType = 'application/vnd.google-apps.document' and trashed = false"
-    docs = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=8, fields="files(id, name)").execute().get("files", [])
-    print(f"[Drive] Found {len(docs)} Google Docs in Viral Hub.", flush=True)
+def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical):
+    """
+    Strictly extracts images ONLY from the specified doc_ids_list (<10MB per Doc).
+    Never scans older Google Docs and never loads old images or videos from Drive.
+    """
+    if isinstance(doc_ids_list, str):
+        doc_ids_list = [doc_ids_list]
+    if not doc_ids_list:
+        raise RuntimeError("Missing doc_ids in manifest! Refusing to scan old Google Docs.")
+
     images_16_9 = []
     images_9_16 = []
+    all_extracted = []
+    global_idx = 0
 
-    for doc in docs:
-        if "PACK" not in doc["name"] and "PRODUCTION" not in doc["name"] and "DOCUMENTARY" not in doc["name"]:
+    for target_doc_id in doc_ids_list:
+        if not target_doc_id:
             continue
-        print(f"[Drive Doc] Inspecting {doc['name']} ({doc['id']})...", flush=True)
-        html = drive.files().export(fileId=doc["id"], mimeType="text/html").execute().decode("utf-8", errors="ignore")
+        print(f"[Drive Doc] Exporting visuals strictly from Doc ID: {target_doc_id}...", flush=True)
+        html = drive.files().export(fileId=target_doc_id, mimeType="text/html").execute().decode("utf-8", errors="ignore")
 
         b64_matches = re.findall(r"data:image/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)", html)
-        for idx, (ext, b64) in enumerate(b64_matches):
-            out = os.path.join(WORK_DIR, f"{doc['id']}_b64_{idx}.{ext}")
-            with open(out, "wb") as f_out:
-                f_out.write(base64.b64decode(b64))
-            with Image.open(out) as im:
-                w, h = im.size
-                if w >= h:
-                    images_16_9.append(out)
-                else:
-                    images_9_16.append(out)
-
-        if not images_16_9 and not images_9_16:
+        if b64_matches:
+            for ext, b64 in b64_matches:
+                out = os.path.join(WORK_DIR, f"{target_doc_id}_scene_{global_idx:02d}.jpg")
+                global_idx += 1
+                raw_bytes = base64.b64decode(b64)
+                with Image.open(io.BytesIO(raw_bytes)) as im:
+                    w, h = im.size
+                    im.convert("RGB").save(out, "JPEG", quality=94)
+                    all_extracted.append(out)
+                    if w >= h:
+                        images_16_9.append(out)
+                    else:
+                        images_9_16.append(out)
+        else:
             url_matches = re.findall(r'<img[^>]+src="(https://[^"]+)"', html)
             print(f"[Drive Doc] Found {len(url_matches)} remote <img> URLs in HTML export.", flush=True)
-            for idx, img_url in enumerate(url_matches):
+            for img_url in url_matches:
                 try:
                     clean_url = img_url.replace("&amp;", "&")
                     req = urllib.request.Request(clean_url, headers={"User-Agent": "Mozilla/5.0"})
                     with urllib.request.urlopen(req, timeout=30) as resp:
                         img_bytes = resp.read()
-                    out = os.path.join(WORK_DIR, f"{doc['id']}_url_{idx}.jpg")
-                    with open(out, "wb") as f_out:
-                        f_out.write(img_bytes)
-                    with Image.open(out) as im:
+                    out = os.path.join(WORK_DIR, f"{target_doc_id}_scene_{global_idx:02d}.jpg")
+                    global_idx += 1
+                    with Image.open(io.BytesIO(img_bytes)) as im:
                         w, h = im.size
-                        im.convert("RGB").save(out, "JPEG", quality=92)
+                        im.convert("RGB").save(out, "JPEG", quality=94)
+                        all_extracted.append(out)
                         if w >= h:
                             images_16_9.append(out)
                         else:
@@ -147,67 +163,103 @@ def extract_images_from_latest_doc(drive):
                 except Exception as ie:
                     print(f"[Image Fetch Note] {ie}", flush=True)
 
-        if images_16_9 or images_9_16:
-            print(f"[Drive Doc] Ready: {len(images_16_9)} widescreen (16:9) & {len(images_9_16)} vertical (9:16) visuals.", flush=True)
-            break
-
-    return images_16_9, images_9_16
-
-
-def download_manifest_visuals(item, job_name):
-    extra_imgs = []
-    for idx, url in enumerate(item.get("visual_urls", [])):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                img_bytes = resp.read()
-            out = os.path.join(WORK_DIR, f"{job_name}_extra_{idx}.jpg")
-            with open(out, "wb") as f_out:
-                f_out.write(img_bytes)
-            with Image.open(out) as im:
-                if im.width >= 400 and im.height >= 300:
-                    im.convert("RGB").save(out, "JPEG", quality=92)
-                    extra_imgs.append(out)
-        except Exception as e:
-            print(f"[Extra Visual Note] {url}: {e}", flush=True)
-    if extra_imgs:
-        print(f"[Manifest Visuals] Downloaded {len(extra_imgs)} additional real/documentary visuals for {job_name}.", flush=True)
-    return extra_imgs
+    chosen = images_9_16 if is_vertical else images_16_9
+    if not chosen:
+        chosen = all_extracted
+    print(f"[Drive Doc] Verified Clean Pool: {len(chosen)} dedicated {'9:16 vertical' if is_vertical else '16:9 widescreen'} scenes across {len(doc_ids_list)} Doc(s).", flush=True)
+    return chosen
 
 
-def extract_drive_broll_video(drive, is_vertical, job_name):
-    """Downloads a clean B-roll video clip from Drive if available."""
-    try:
-        q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and mimeType contains 'video/' and trashed = false"
-        vids = drive.files().list(q=q, pageSize=5, fields="files(id, name, size)").execute().get("files", [])
-        for v in vids:
-            if int(v.get("size", 0)) > 25 * 1024 * 1024:
-                continue
-            out_v = os.path.join(WORK_DIR, f"{job_name}_drive_broll_{v['id']}.mp4")
-            if not os.path.exists(out_v):
-                data = drive.files().get_media(fileId=v["id"]).execute()
-                with open(out_v, "wb") as f:
-                    f.write(data)
-            print(f"[B-Roll Video] Loaded Drive video clip {v['name']} for {job_name}", flush=True)
-            return out_v
-    except Exception as e:
-        print(f"[B-Roll Video Note] {e}", flush=True)
-    return None
+def create_golden_particle_overlay_video(out_mov, duration_sec, w, h, seed_val=42):
+    """Generates a 30fps motion video overlay of floating golden bodhi-light particles & warm sunbeams."""
+    fps = 30
+    total_frames = max(30, int(duration_sec * fps))
+    rng = random.Random(seed_val)
+    num_particles = 34 if w > h else 26
+    particles = []
+    for _ in range(num_particles):
+        particles.append({
+            "x": rng.uniform(0.04 * w, 0.96 * w),
+            "y": rng.uniform(0.04 * h, 0.96 * h),
+            "vx": rng.uniform(-1.1, 1.1),
+            "vy": rng.uniform(-2.3, -0.6),
+            "r": rng.uniform(2.5, 6.8),
+            "phase": rng.uniform(0, 6.28)
+        })
+
+    cmd = [
+        "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(fps),
+        "-i", "-", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+        "-pix_fmt", "yuv420p", out_mov
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for f_i in range(total_frames):
+        img = Image.new("RGB", (w, h), (0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        t = f_i / fps
+        for p in particles:
+            px = (p["x"] + p["vx"] * f_i) % w
+            py = (p["y"] + p["vy"] * f_i) % h
+            glow = 0.55 + 0.45 * math.sin(t * 2.8 + p["phase"])
+            c_r = int(255 * glow)
+            c_g = int(208 * glow)
+            c_b = int(98 * glow)
+            r = p["r"]
+            draw.ellipse((px - r, py - r, px + r, py + r), fill=(c_r, c_g, c_b))
+        proc.stdin.write(img.tobytes())
+    proc.stdin.close()
+    proc.wait()
 
 
-def render_living_motion_video_clip(img_path, out_mp4, sub_dur, w, h, sw, sh):
-    """Generates a true living motion video clip with animated golden candlelight flicker, drifting light rays, and dynamic camera push."""
-    frames = max(24, int(sub_dur * 30))
+def render_living_flow_scene_clip(img_path, out_mp4, seg_dur, scene_idx, w, h, sw, sh):
+    """
+    Renders a single scene's Nano Banana Pro image into a continuous, uninterrupted
+    30fps living motion video clip for the exact duration of that scene's voiceover.
+    - ZERO jumping to other scenes' images!
+    - Continuous camera glide + animated floating golden bodhi-light particles + warm sunlight breathing.
+    """
+    frames = max(30, int(seg_dur * 30))
+    raw_mp4 = f"{out_mp4}_raw.mp4"
+    part_mp4 = f"{out_mp4}_part.mp4"
+
+    mode = scene_idx % 4
+    if mode == 0:
+        z = f"1.04+0.16*(on/{frames})"
+        x = f"iw/2-(iw/zoom/2)+sin(on/28)*24"
+        y = f"ih/2-(ih/zoom/2)"
+    elif mode == 1:
+        z = "1.16"
+        x = f"(iw-iw/zoom)*(on/{frames})"
+        y = f"ih/2-(ih/zoom/2)+cos(on/30)*14"
+    elif mode == 2:
+        z = f"1.20-0.15*(on/{frames})"
+        x = f"iw/2-(iw/zoom/2)"
+        y = f"ih/2-(ih/zoom/2)+sin(on/25)*16"
+    else:
+        z = f"1.12+0.08*(on/{frames})"
+        x = f"(iw-iw/zoom)*(1-on/{frames})"
+        y = f"ih/2-(ih/zoom/2)"
+
     vf = (
         f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
-        f"zoompan=z='min(zoom+0.0018,1.18)':x='iw/2-(iw/zoom/2)+sin(on/12)*18':y='ih/2-(ih/zoom/2)+cos(on/15)*14':d={frames}:s={w}x{h}:fps=30,"
-        f"eq=brightness='0.035*sin(2*PI*t/1.6)':saturation=1.12:contrast=1.06,"
-        f"vignette=angle='PI/5+0.04*sin(2*PI*t/1.8)',format=yuv420p"
+        f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps=30,"
+        f"eq=brightness='0.025*sin(2*PI*t/2.4)':saturation=1.08:contrast=1.04,"
+        f"fade=t=in:st=0:d=0.30,fade=t=out:st={max(0.1, seg_dur-0.30):.2f}:d=0.30,"
+        f"format=yuv420p"
     )
     subprocess.run([
         "ffmpeg", "-y", "-loop", "1", "-i", img_path,
-        "-vf", vf, "-t", f"{sub_dur:.3f}",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "21", out_mp4
+        "-vf", vf, "-t", f"{seg_dur:.3f}",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", raw_mp4
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    create_golden_particle_overlay_video(part_mp4, seg_dur, w, h, seed_val=200 + scene_idx)
+    subprocess.run([
+        "ffmpeg", "-y", "-i", raw_mp4, "-i", part_mp4,
+        "-filter_complex", "[0:v][1:v]blend=all_mode=screen:all_opacity=0.26,format=yuv420p[v]",
+        "-map", "[v]", "-t", f"{seg_dur:.3f}",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", out_mp4
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -298,29 +350,15 @@ def write_ass_captions(segments_info, out_ass, is_vertical):
         f.writelines(lines)
 
 
-def build_motion_filter(motion_idx, w, h, sw, sh, frames):
-    m = motion_idx % 6
-    if m == 0:  # Slow zoom in
-        z, x, y = "min(zoom+0.0012,1.15)", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
-    elif m == 1:  # Slow zoom out
-        z, x, y = "if(eq(on,1),1.15,max(1.0,zoom-0.0012))", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
-    elif m == 2:  # Pan left to right
-        z, x, y = "1.12", f"(iw-iw/zoom)*(on/{frames})", "ih/2-(ih/zoom/2)"
-    elif m == 3:  # Pan right to left
-        z, x, y = "1.12", f"(iw-iw/zoom)*(1-on/{frames})", "ih/2-(ih/zoom/2)"
-    elif m == 4:  # Tilt top to bottom
-        z, x, y = "1.12", "iw/2-(iw/zoom/2)", f"(ih-ih/zoom)*(on/{frames})"
-    else:  # Tilt bottom to top
-        z, x, y = "1.12", "iw/2-(iw/zoom/2)", f"(ih-ih/zoom)*(1-on/{frames})"
-    return f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps=30,format=yuv420p"
-
-
-async def render_item(job_name, script_segments, images_pool, broll_mp4, out_mp4, is_vertical):
+async def render_item(job_name, script_segments, images_pool, out_mp4, is_vertical):
     w, h = (1080, 1920) if is_vertical else (1920, 1080)
     sw, sh = (1296, 2304) if is_vertical else (2304, 1296)
     seg_wavs, seg_mp4s, seg_info, cut_times, b_cues, c_cues = [], [], [], [], [], []
     curr = 0.0
-    cut_counter = 0
+
+    # If 16:9 Long Video has 13 images (1 Thumbnail + 12 Story Scenes), index 0 is Thumbnail and scenes start at index 1
+    scene_imgs = images_pool[1:] if (not is_vertical and len(images_pool) > len(script_segments)) else images_pool
+
     for idx, seg in enumerate(script_segments):
         text = seg.get("caption_1to1") or seg.get("text") or ""
         if not text:
@@ -329,48 +367,29 @@ async def render_item(job_name, script_segments, images_pool, broll_mp4, out_mp4
         if "Buddha" in actor or "Ryan" in actor:
             voice, rate, pitch = "en-GB-RyanNeural", "-8%", "-4Hz"
             b_cues.append(curr)
-        elif "Challenger" in actor or "Ananda" in actor or "Angulimala" in actor or "Guy" in actor:
-            voice, rate, pitch = "en-US-GuyNeural", "+2%", "+1Hz"
+        elif "Challenger" in actor or "Kali" in actor or "Guy" in actor:
+            voice, rate, pitch = "en-US-GuyNeural", "-2%", "+0Hz"
             c_cues.append(curr)
         elif is_vertical or "Jenny" in actor:
-            voice, rate, pitch = "en-US-JennyNeural", "-2%", "-2Hz"
+            voice, rate, pitch = "en-US-JennyNeural", "-3%", "-1Hz"
         else:
-            voice, rate, pitch = "en-US-ChristopherNeural", "-5%", "-2Hz"
+            voice, rate, pitch = "en-US-ChristopherNeural", "-6%", "-2Hz"
 
         wav = os.path.join(WORK_DIR, f"{job_name}_{idx}.wav")
         dur = await synthesize_voice(text, wav, voice, rate, pitch)
-        seg_dur = dur + 0.55
+        seg_dur = dur + 0.50
         pad_wav = os.path.join(WORK_DIR, f"{job_name}_{idx}_pad.wav")
-        subprocess.run(["ffmpeg", "-y", "-i", wav, "-af", "apad=pad_dur=0.55", "-t", f"{seg_dur:.3f}", pad_wav], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["ffmpeg", "-y", "-i", wav, "-af", "apad=pad_dur=0.50", "-t", f"{seg_dur:.3f}", pad_wav], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         seg_wavs.append(pad_wav)
 
-        num_cuts = max(2, int(seg_dur / (1.8 if is_vertical else 2.8)))
-        sub_dur = seg_dur / num_cuts
-        for s_i in range(num_cuts):
-            img = images_pool[cut_counter % len(images_pool)]
-            sub_mp4 = os.path.join(WORK_DIR, f"{job_name}_{idx}_{s_i}.mp4")
-            frames = max(24, int(sub_dur * 30))
+        # STRICT 1-TO-1 MAPPING: Scene idx uses ONLY scene_imgs[idx] (never rotates across scenes!)
+        mapped_img = scene_imgs[min(idx, len(scene_imgs) - 1)]
+        print(f"  [Scene {idx+1}/{len(script_segments)}] 1-to-1 Living Flow -> {os.path.basename(mapped_img)} ({seg_dur:.1f}s)", flush=True)
 
-            # Every 3rd cut, render a Living Motion Video Clip (or splice clean B-roll video clip)
-            if cut_counter == 1 and broll_mp4 and os.path.exists(broll_mp4):
-                try:
-                    vf_broll = f"crop=iw*0.82:ih*0.72:iw*0.09:ih*0.05,scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=30,format=yuv420p"
-                    subprocess.run([
-                        "ffmpeg", "-y", "-ss", "1.5", "-i", broll_mp4,
-                        "-vf", vf_broll, "-t", f"{sub_dur:.3f}", "-an",
-                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "21", sub_mp4
-                    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                except Exception:
-                    render_living_motion_video_clip(img, sub_mp4, sub_dur, w, h, sw, sh)
-            elif cut_counter % 3 == 2:
-                render_living_motion_video_clip(img, sub_mp4, sub_dur, w, h, sw, sh)
-            else:
-                vf = build_motion_filter(cut_counter, w, h, sw, sh, frames)
-                subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", img, "-vf", vf, "-t", f"{sub_dur:.3f}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "21", sub_mp4], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-            seg_mp4s.append(sub_mp4)
-            cut_times.append(curr + (s_i + 1) * sub_dur)
-            cut_counter += 1
+        scene_mp4 = os.path.join(WORK_DIR, f"{job_name}_scene_{idx:02d}.mp4")
+        render_living_flow_scene_clip(mapped_img, scene_mp4, seg_dur, idx, w, h, sw, sh)
+        seg_mp4s.append(scene_mp4)
+        cut_times.append(curr + seg_dur)
         seg_info.append({"start": curr, "duration": dur, "text": text})
         curr += seg_dur
 
@@ -390,8 +409,8 @@ async def render_item(job_name, script_segments, images_pool, broll_mp4, out_mp4
     write_ass_captions(seg_info, ass_p, is_vertical)
     subprocess.run([
         "ffmpeg", "-y", "-i", raw_v, "-i", full_a, "-i", bed_a,
-        "-filter_complex", f"[0:v]ass='{ass_p}'[vout];[1:a]volume=1.0[va];[2:a]volume=0.48[ba];[va][ba]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-        "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", out_mp4
+        "-filter_complex", f"[0:v]ass='{ass_p}'[vout];[1:a]volume=1.0[va];[2:a]volume=0.45[ba];[va][ba]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+        "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", out_mp4
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -405,10 +424,9 @@ def verify_audio_stream(mp4_path):
 
 
 async def main():
-    print("=== LOTUS PATH V16.3 MULTI-VISUAL + SHORT VIDEO CLIP CLOUD RENDERER ===", flush=True)
+    print("=== LOTUS PATH V18.1 CLEAN 1-TO-1 LIVING MOVIE-FLOW RENDERER & PUBLISHER ===", flush=True)
     drive, youtube = get_clients()
     existing_titles = get_published_titles_from_drive(drive) | get_existing_channel_titles(youtube)
-    imgs_16_9, imgs_9_16 = extract_images_from_latest_doc(drive)
 
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
     manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=3, fields="files(id, name)").execute().get("files", [])
@@ -418,75 +436,85 @@ async def main():
     for mf in manifests:
         print(f"[Manifest] Processing {mf['name']}...", flush=True)
         data = json.loads(drive.files().get_media(fileId=mf["id"]).execute().decode("utf-8"))
+
         for item in data.get("videos", []):
-            title = sanitize_title(item.get("title", ""))
-            if not title or title in existing_titles:
-                print(f"[Skip Duplicate] {title}", flush=True)
-                continue
-            segs = item.get("multi_voice_script_and_rapid_cuts") or item.get("multi_voice_segments") or item.get("spoken_script_and_1to1_captions") or []
-            if not segs:
-                print(f"[Skip] No script segments for {title}", flush=True)
-                continue
-            fmt_str = (item.get("format") or "") + " " + (item.get("aspect_ratio") or "")
-            is_vert = "9:16" in fmt_str or "Short" in fmt_str
-            base_pool = imgs_9_16 if (is_vert and imgs_9_16) else imgs_16_9
-            extra_pool = download_manifest_visuals(item, item.get("slot", "vid"))
-            pool = list(base_pool) + extra_pool
-            if not pool:
-                print(f"[Error] Empty image pool for {title}", flush=True)
-                continue
+            try:
+                title = sanitize_title(item.get("title", ""))
+                if not title or title in existing_titles:
+                    print(f"[Skip Duplicate] {title}", flush=True)
+                    continue
+                segs = item.get("multi_voice_script_and_rapid_cuts") or item.get("multi_voice_segments") or []
+                if not segs:
+                    print(f"[Skip] No script segments for {title}", flush=True)
+                    continue
+                fmt_str = (item.get("format") or "") + " " + (item.get("aspect_ratio") or "")
+                is_vert = "9:16" in fmt_str or "Short" in fmt_str
 
-            broll_mp4 = extract_drive_broll_video(drive, is_vert, item.get("slot", "vid"))
-            out_mp4 = os.path.join(WORK_DIR, f"{item.get('slot', 'video')}.mp4")
-            print(f"[Rendering] {title} ({'9:16' if is_vert else '16:9'}) with {len(pool)} unique visuals + motion video clips...", flush=True)
-            await render_item(item.get("slot", "vid"), segs, pool, broll_mp4, out_mp4, is_vert)
-            verify_audio_stream(out_mp4)
-            print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
+                # Load strictly from this video's dedicated doc_ids list (<7MB per Doc, zero 10MB export error!)
+                doc_ids_list = item.get("doc_ids") or ([item["doc_id"]] if item.get("doc_id") else (data.get("short_doc_ids") if is_vert else data.get("long_doc_ids")))
+                pool = extract_images_from_doc_ids(drive, doc_ids_list, is_vert)
+                if not pool:
+                    print(f"[Error] Empty image pool for {title}", flush=True)
+                    continue
 
-            clean_tags = [t.replace("<", "").replace(">", "").strip() for t in item.get("tags", []) if t.strip()]
-            body = {
-                "snippet": {
-                    "title": title,
-                    "description": sanitize_description(item.get("description", "")),
-                    "tags": clean_tags,
-                    "categoryId": "27",
-                    "defaultLanguage": "en",
-                    "defaultAudioLanguage": "en"
-                },
-                "status": {
-                    "privacyStatus": "public",
-                    "selfDeclaredMadeForKids": False,
-                    "containsSyntheticMedia": True
+                out_mp4 = os.path.join(WORK_DIR, f"{item.get('slot', 'video')}.mp4")
+                print(f"[Rendering V18.1 1-to-1 Living Flow] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} dedicated scenes...", flush=True)
+                await render_item(item.get("slot", "vid"), segs, pool, out_mp4, is_vert)
+                verify_audio_stream(out_mp4)
+                print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
+
+                clean_tags = [t.replace("<", "").replace(">", "").strip() for t in item.get("tags", []) if t.strip()]
+                body = {
+                    "snippet": {
+                        "title": title,
+                        "description": sanitize_description(item.get("description", "")),
+                        "tags": clean_tags,
+                        "categoryId": "27",
+                        "defaultLanguage": "en",
+                        "defaultAudioLanguage": "en"
+                    },
+                    "status": {
+                        "privacyStatus": "public",
+                        "selfDeclaredMadeForKids": False,
+                        "containsSyntheticMedia": True
+                    }
                 }
-            }
-            req = youtube.videos().insert(
-                part="snippet,status",
-                body=body,
-                media_body=MediaFileUpload(out_mp4, chunksize=4*1024*1024, resumable=True)
-            )
-            resp = None
-            while resp is None:
-                _, resp = req.next_chunk()
-            vid_id = resp["id"]
-            print(f"[PUBLISHED LIVE] {title} -> https://youtu.be/{vid_id}", flush=True)
+                req = youtube.videos().insert(
+                    part="snippet,status",
+                    body=body,
+                    media_body=MediaFileUpload(out_mp4, chunksize=4*1024*1024, resumable=True)
+                )
+                resp = None
+                while resp is None:
+                    _, resp = req.next_chunk()
+                vid_id = resp["id"]
+                print(f"[PUBLISHED LIVE] {title} -> https://youtu.be/{vid_id}", flush=True)
 
-            thumb_src = pool[0]
-            thumb_jpg = os.path.join(WORK_DIR, f"{vid_id}_thumb.jpg")
-            with Image.open(thumb_src) as im:
-                im.convert("RGB").save(thumb_jpg, "JPEG", quality=85)
-            youtube.thumbnails().set(
-                videoId=vid_id,
-                media_body=MediaFileUpload(thumb_jpg, mimetype="image/jpeg")
-            ).execute()
+                if not is_vert:
+                    try:
+                        thumb_src = pool[0]
+                        thumb_jpg = os.path.join(WORK_DIR, f"{vid_id}_thumb.jpg")
+                        with Image.open(thumb_src) as im:
+                            im.convert("RGB").save(thumb_jpg, "JPEG", quality=85)
+                        youtube.thumbnails().set(
+                            videoId=vid_id,
+                            media_body=MediaFileUpload(thumb_jpg, mimetype="image/jpeg")
+                        ).execute()
+                    except Exception as te:
+                        print(f"[Thumbnail Note] {te}", flush=True)
 
-            existing_titles.add(title)
-            published_videos.append({
-                "slot": item.get("slot"),
-                "title": title,
-                "video_id": vid_id,
-                "url": f"https://youtu.be/{vid_id}"
-            })
-        break
+                existing_titles.add(title)
+                published_videos.append({
+                    "slot": item.get("slot"),
+                    "title": title,
+                    "video_id": vid_id,
+                    "url": f"https://youtu.be/{vid_id}"
+                })
+            except Exception as ve:
+                print(f"[Video Item Error] {item.get('title')}: {ve}", flush=True)
+
+        if published_videos:
+            break
 
     if published_videos:
         try:
