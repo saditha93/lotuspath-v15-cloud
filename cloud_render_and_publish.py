@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Lotus Path V18.1 — 100% Clean 1-to-1 Scene-Mapped Movie-Flow & Living Video Engine
-PERMANENTLY FIXES ALL 4 ISSUES:
+Lotus Path V18.2 — 100% Clean 1-to-1 Scene-Mapped Movie-Flow & Live-Channel Re-Run Engine
+PERMANENTLY FIXES ALL ISSUES & SUPPORTS INSTANT YOUTUBE RE-RUNS:
 1. ZERO OLD B-ROLL VIDEOS: Completely removes extract_drive_broll_video() so old Drive MP4s
    (Reclining Buddha excavation / Woman in yellow shirt looking at phone) are NEVER loaded!
 2. ZERO IMAGE ROTATION: Removes (cut_counter % len(images_pool)) sub-cut rotation.
@@ -9,9 +9,9 @@ PERMANENTLY FIXES ALL 4 ISSUES:
 3. ZERO 10MB GOOGLE DRIVE EXPORT LIMIT FAILURES: Supports 'doc_ids' list (<7MB per Google Doc)
    so Google Drive's 10,485,760-byte export limit is NEVER exceeded, never falls back to old Docs,
    and the 9:16 Short NEVER drops!
-4. LIVING MOTION VIDEO ON EVERY SCENE: Every scene image is rendered into a 30fps living motion
-   video clip with animated floating golden bodhi-light particles, warm sunbeam breathing, and
-   smooth continuous camera motion (never a static still image).
+4. LIVE YOUTUBE DUPLICATE CHECK ONLY: Checks ONLY videos currently live on the YouTube channel.
+   If you delete a test video on YouTube to re-run or remake that topic, it immediately re-publishes
+   without being blocked by old Drive receipts!
 """
 
 import os
@@ -37,7 +37,7 @@ from googleapiclient.http import MediaFileUpload, MediaIoBaseUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v18_1"
+WORK_DIR = "/tmp/lotuspath_v18_2"
 os.makedirs(WORK_DIR, exist_ok=True)
 
 
@@ -71,26 +71,8 @@ def sanitize_description(raw_desc):
     return d[:4900]
 
 
-def get_published_titles_from_drive(drive):
-    titles = set()
-    try:
-        q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'CLOUD_PUBLISH_RECEIPT_' and trashed = false"
-        res = drive.files().list(q=q, fields="files(id, name)").execute()
-        for f in res.get("files", []):
-            try:
-                content = drive.files().get_media(fileId=f["id"]).execute().decode("utf-8")
-                data = json.loads(content)
-                for v in data.get("published_videos", []):
-                    if v.get("title"):
-                        titles.add(v["title"])
-            except Exception:
-                pass
-    except Exception as e:
-        print(f"[Drive Receipt Check Note] {e}", flush=True)
-    return titles
-
-
 def get_existing_channel_titles(youtube):
+    """Checks ONLY videos currently live on the YouTube channel so deleted videos can be re-run anytime."""
     titles = set()
     ch = youtube.channels().list(part="contentDetails,snippet", mine=True).execute()
     ch_item = ch["items"][0]
@@ -102,7 +84,7 @@ def get_existing_channel_titles(youtube):
         for item in resp.get("items", []):
             titles.add(item["snippet"]["title"])
         req = youtube.playlistItems().list_next(req, resp)
-    print(f"[YouTube] Found {len(titles)} existing videos on channel.", flush=True)
+    print(f"[YouTube] Found {len(titles)} existing live videos on channel.", flush=True)
     return titles
 
 
@@ -424,9 +406,10 @@ def verify_audio_stream(mp4_path):
 
 
 async def main():
-    print("=== LOTUS PATH V18.1 CLEAN 1-TO-1 LIVING MOVIE-FLOW RENDERER & PUBLISHER ===", flush=True)
+    print("=== LOTUS PATH V18.2 CLEAN 1-TO-1 LIVING MOVIE-FLOW RENDERER & PUBLISHER ===", flush=True)
     drive, youtube = get_clients()
-    existing_titles = get_published_titles_from_drive(drive) | get_existing_channel_titles(youtube)
+    # Check ONLY live videos on the YouTube channel so deleted test videos can be re-run immediately
+    existing_titles = get_existing_channel_titles(youtube)
 
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
     manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=3, fields="files(id, name)").execute().get("files", [])
@@ -458,7 +441,7 @@ async def main():
                     continue
 
                 out_mp4 = os.path.join(WORK_DIR, f"{item.get('slot', 'video')}.mp4")
-                print(f"[Rendering V18.1 1-to-1 Living Flow] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} dedicated scenes...", flush=True)
+                print(f"[Rendering V18.2 1-to-1 Living Flow] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} dedicated scenes...", flush=True)
                 await render_item(item.get("slot", "vid"), segs, pool, out_mp4, is_vert)
                 verify_audio_stream(out_mp4)
                 print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
