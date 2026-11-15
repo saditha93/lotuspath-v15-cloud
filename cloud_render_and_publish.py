@@ -1,28 +1,8 @@
 #!/usr/bin/env python3
 """
-Lotus Path V22.2 — 100% Shorts-Shelf Thumbnail Guarantee (Top-Safe-Zone Hook + 1.0s Poster + API)
-+ Strict Topic & Sutta-Slug Live Channel Deduplication + Bulletproof 6-Attempt Edge-TTS
-+ Pure Natural Cinema Motion (Zero Fake Rain/Particle Filters)
-
-FIXES ALL SHORT THUMBNAIL, TOPIC DUPLICATION, WEATHER FILTER & TTS ISSUES 100%:
-1. GUARANTEED SHORT THUMBNAIL ON YOUTUBE SHORTS SHELF, MOBILE FEED & STUDIO:
-   - Why Shorts thumbnails previously looked unset on the Shorts Shelf: YouTube's Shorts Shelf
-     ignores 'youtube.thumbnails().set()' and auto-samples a frame from inside the .mp4 video
-     stream (typically at 25%, 50% midpoint, or 75%).
-   - V22.2 4-Layer Short Thumbnail Guarantee:
-     (a) Bakes a 1.0s Dedicated Scene 0 Most-CTR Vertical Poster (1080x1920) at t=0.0s with
-         forced IDR keyframes (-force_key_frames 00:00:00.000,00:00:00.500,00:00:01.000).
-     (b) Renders the crisp Warm Ivory (#FAF7F0) & Luminous Gold (#FFD166) 2-4 word Most-CTR
-         Hook Header in the top safe-zone (y=108..230px, above all scene action and captions)
-         across the Short's frames so ANY frame YouTube's Shorts Shelf auto-samples (0%, 25%,
-         50%, or 75%) is a high-contrast, high-CTR custom thumbnail!
-     (c) Uploads the 16:9 Most-CTR Thumbnail (with 9:16 fallback) via 'youtube.thumbnails().set()'
-         for YouTube Studio, Search, and Desktop.
-2. STRICT LIVE-CHANNEL TOPIC & SUTTA DEDUPLICATION (ZERO DUPLICATE TOPICS):
-   - Checks all live videos on channel 'UCiZOZiTl3tu-06mzgTBpDsw' by exact title, Sutta code
-     (SN 7.2, Ud 1.10, SN 36.6, etc.), AND canonical topic/character slug (akkosa, bahiya,
-     sallatha, sona, madhupindika, etc.) so the same topic is NEVER duplicated.
-3. BULLETPROOF 6-ATTEMPT EDGE-TTS ENGINE & ZERO FAKE RAIN/PARTICLE FILTERS.
+Lotus Path V22.3 — 100% Shorts-Shelf Thumbnail Guarantee (Top-Safe-Zone Hook + 1.0s Poster + API)
++ Universal Manifest Schema Compatibility (doc_ids & visual_doc_ids + video_clip_pair & multi_keyframe_scene_indices)
++ Multi-Manifest Catch-Up Queue + Strict Live-Channel Topic Deduplication + Bulletproof 6-Attempt Edge-TTS
 """
 
 import os
@@ -48,7 +28,7 @@ from googleapiclient.http import MediaFileUpload, MediaIoBaseUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v22_2"
+WORK_DIR = "/tmp/lotuspath_v22_3"
 os.makedirs(WORK_DIR, exist_ok=True)
 
 CANONICAL_TOPIC_SLUGS = [
@@ -466,12 +446,6 @@ def generate_6layer_sound(duration_sec, cut_times, buddha_cues, challenger_cues,
 
 
 def write_ass_captions(segments_info, out_ass, is_vertical, total_duration=54.0, hook_lines=None):
-    """
-    Renders CinemaFloat bottom captions AND, for 9:16 Shorts, renders a persistent
-    Top-Safe-Zone Most-CTR Hook Header (Alignment=8, MarginV=115) in Warm Ivory & Luminous Gold
-    so ANY frame YouTube's Shorts Shelf auto-samples (0%, 25%, 50% midpoint, or 75%)
-    displays a high-CTR custom thumbnail header!
-    """
     px, py = (1080, 1920) if is_vertical else (1920, 1080)
     fs, mv = (64, 260) if is_vertical else (54, 95)
     lines = [
@@ -509,7 +483,7 @@ def write_ass_captions(segments_info, out_ass, is_vertical, total_duration=54.0,
         f.writelines(lines)
 
 
-async def render_item(job_name, script_segments, images_pool, clip_frames_pool, out_mp4, is_vertical, cover_jpg_path=None, hook_lines=None):
+async def render_item(job_name, script_segments, images_pool, clip_frames_pool, out_mp4, is_vertical, cover_jpg_path=None, hook_lines=None, multi_keyframe_indices=None):
     w, h = (1080, 1920) if is_vertical else (1920, 1080)
     sw, sh = (1296, 2304) if is_vertical else (2304, 1296)
     seg_wavs, seg_mp4s, seg_info, cut_times, b_cues, c_cues = [], [], [], [], [], []
@@ -517,6 +491,10 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
 
     scene_imgs = images_pool[1:] if len(images_pool) > len(script_segments) else images_pool
     pad_amount = 0.14 if is_vertical else 0.40
+    mk_map = {}
+    if multi_keyframe_indices:
+        for pair_idx, s_idx in enumerate(multi_keyframe_indices):
+            mk_map[s_idx] = [pair_idx * 2, pair_idx * 2 + 1]
 
     if is_vertical and cover_jpg_path and os.path.exists(cover_jpg_path):
         cover_dur = 0.90
@@ -573,7 +551,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
 
         mapped_img = scene_imgs[min(idx, len(scene_imgs) - 1)]
         frame_paths = [mapped_img]
-        clip_pair = seg.get("video_clip_pair")
+        clip_pair = seg.get("video_clip_pair") or mk_map.get(idx)
         if clip_pair and clip_frames_pool:
             for c_i in clip_pair:
                 if 0 <= c_i < len(clip_frames_pool):
@@ -665,18 +643,20 @@ def verify_audio_stream(mp4_path):
 
 
 async def main():
-    print("=== LOTUS PATH V22.2 SHORTS-SHELF THUMBNAIL GUARANTEE + ZERO TOPIC DUPLICATION + BULLETPROOF TTS ===", flush=True)
+    print("=== LOTUS PATH V22.3 SHORTS-SHELF THUMBNAIL GUARANTEE + UNIVERSAL MANIFEST + MULTI-BATCH QUEUE ===", flush=True)
     drive, youtube = get_clients()
     existing_titles, existing_sutta_codes, existing_topic_slugs, video_map = get_existing_channel_state(youtube)
 
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
-    manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=1, fields="files(id, name)").execute().get("files", [])
-    print(f"[Drive] Found newest manifest: {[m['name'] for m in manifests]}", flush=True)
+    manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=3, fields="files(id, name)").execute().get("files", [])
+    print(f"[Drive] Found newest manifests: {[m['name'] for m in manifests]}", flush=True)
     published_videos = []
     published_long_count = 0
     published_short_count = 0
 
     for mf in manifests:
+        if published_long_count >= 1 and published_short_count >= 1:
+            break
         print(f"[Manifest] Processing {mf['name']}...", flush=True)
         data = json.loads(drive.files().get_media(fileId=mf["id"]).execute().decode("utf-8"))
 
@@ -692,6 +672,8 @@ async def main():
                 title = sanitize_title(item.get("title", ""))
                 sutta_code = extract_sutta_code(title) or extract_sutta_code(item.get("sutta_code", ""))
                 item_slugs = extract_topic_slugs(title)
+                if item.get("canonical_story_slug"):
+                    item_slugs.add(item["canonical_story_slug"].lower().strip())
                 overlapping_slugs = item_slugs.intersection(existing_topic_slugs)
 
                 if not title or title in existing_titles or (sutta_code and sutta_code in existing_sutta_codes) or overlapping_slugs:
@@ -711,7 +693,11 @@ async def main():
                     print(f"[Skip] No script segments for {title}", flush=True)
                     continue
 
-                doc_ids_list = item.get("doc_ids") or ([item["doc_id"]] if item.get("doc_id") else (data.get("short_doc_ids") if is_vert else data.get("long_doc_ids")))
+                doc_ids_list = (
+                    item.get("doc_ids")
+                    or item.get("visual_doc_ids")
+                    or ([item["doc_id"]] if item.get("doc_id") else (data.get("short_doc_ids") if is_vert else data.get("long_doc_ids")))
+                )
                 pool = extract_images_from_doc_ids(drive, doc_ids_list, is_vert, prefix="scene")
                 if not pool:
                     print(f"[Error] Empty image pool for {title}", flush=True)
@@ -720,10 +706,11 @@ async def main():
                 clip_doc_ids = item.get("video_clip_doc_ids") or []
                 clip_frames_pool = extract_images_from_doc_ids(drive, clip_doc_ids, is_vert, prefix="videoclip") if clip_doc_ids else []
 
-                slot_name = item.get("slot") or item.get("video_id_slug") or ("short_video" if is_vert else "long_video")
+                slot_name = item.get("slot") or item.get("id") or item.get("video_id_slug") or ("short_video" if is_vert else "long_video")
                 thumb_src = pool[0]
-                hook_lines = item.get("thumbnail_text_lines") or (["ONLY THE", "SEEN"] if is_vert else ["IT BELONGS", "TO YOU"])
+                hook_lines = item.get("thumbnail_text_lines") or (["UNTIL YOU'RE", "TESTED"] if is_vert else ["DON'T FIGHT", "THE THOUGHT"])
                 render_overlay = item.get("render_ctr_text_overlay", True)
+                mk_indices = item.get("multi_keyframe_scene_indices")
 
                 if is_vert:
                     thumb_vert_jpg = os.path.join(WORK_DIR, f"{slot_name}_most_ctr_vert_9x16.jpg")
@@ -747,8 +734,11 @@ async def main():
                     fallback_api_thumb = None
 
                 out_mp4 = os.path.join(WORK_DIR, f"{slot_name}.mp4")
-                print(f"[Rendering V22.2 Shorts-Shelf Thumbnail Guarantee + Pure Natural Cinema] {title} ({'9:16 Short <55s' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
-                await render_item(slot_name, segs, pool, clip_frames_pool, out_mp4, is_vert, cover_jpg_path=cover_for_video, hook_lines=hook_lines)
+                print(f"[Rendering V22.3 Shorts-Shelf Thumbnail Guarantee + Pure Natural Cinema] {title} ({'9:16 Short <55s' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
+                await render_item(
+                    slot_name, segs, pool, clip_frames_pool, out_mp4, is_vert,
+                    cover_jpg_path=cover_for_video, hook_lines=hook_lines, multi_keyframe_indices=mk_indices
+                )
                 verify_audio_stream(out_mp4)
                 print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
 
@@ -802,7 +792,7 @@ async def main():
     if published_videos:
         print(f"[Done] Successfully published {len(published_videos)} video(s): {[v['url'] for v in published_videos]}", flush=True)
     else:
-        print("[Done] No new unpublished videos found in newest manifest.", flush=True)
+        print("[Done] No new unpublished videos found in newest manifests.", flush=True)
 
 
 if __name__ == "__main__":
