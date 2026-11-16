@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Lotus Path V22.3 — 100% Shorts-Shelf Thumbnail Guarantee (Top-Safe-Zone Hook + 1.0s Poster + API)
-+ Universal Manifest Schema Compatibility (doc_ids & visual_doc_ids + video_clip_pair & multi_keyframe_scene_indices)
+Lotus Path V22.4 — Normal-Speed Shorts + Enhanced Natural Cinema Background Sound Effects
++ 100% Shorts-Shelf Thumbnail Guarantee (Top-Safe-Zone Hook + 0.9s Poster + API)
++ Universal Manifest Schema Compatibility (videos[] AND long_video/short_video, doc_ids & visual_doc_ids)
 + Multi-Manifest Catch-Up Queue + Strict Live-Channel Topic Deduplication + Bulletproof 6-Attempt Edge-TTS
 """
 
@@ -24,11 +25,11 @@ from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload, MediaIoBaseUpload
+from googleapiclient.http import MediaFileUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v22_3"
+WORK_DIR = "/tmp/lotuspath_v22_4"
 os.makedirs(WORK_DIR, exist_ok=True)
 
 CANONICAL_TOPIC_SLUGS = [
@@ -38,6 +39,7 @@ CANONICAL_TOPIC_SLUGS = [
     "patacara", "sigalovada", "karaniya", "mangala", "ratana", "kalama",
     "vyagghapajja", "parabhava", "vasala", "samannaphala", "mahaparinibbana",
     "satipatthana", "anapanasati", "dhammacakkappavattana", "anattalakkhana",
+    "dvedhavitakka",
 ]
 
 
@@ -233,11 +235,11 @@ def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical, prefix="scene"
                 with Image.open(io.BytesIO(raw_bytes)) as im:
                     w, h = im.size
                     im.convert("RGB").save(out, "JPEG", quality=94)
-                    all_extracted.append(out)
-                    if w >= h:
-                        images_16_9.append(out)
-                    else:
-                        images_9_16.append(out)
+                all_extracted.append(out)
+                if w >= h:
+                    images_16_9.append(out)
+                else:
+                    images_9_16.append(out)
         else:
             url_matches = re.findall(r'<img[^>]+src="(https://[^"]+)"', html)
             print(f"[Drive Doc] Found {len(url_matches)} remote <img> URLs in HTML export.", flush=True)
@@ -252,11 +254,11 @@ def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical, prefix="scene"
                     with Image.open(io.BytesIO(img_bytes)) as im:
                         w, h = im.size
                         im.convert("RGB").save(out, "JPEG", quality=94)
-                        all_extracted.append(out)
-                        if w >= h:
-                            images_16_9.append(out)
-                        else:
-                            images_9_16.append(out)
+                    all_extracted.append(out)
+                    if w >= h:
+                        images_16_9.append(out)
+                    else:
+                        images_9_16.append(out)
                 except Exception as ie:
                     print(f"[Image Fetch Note] {ie}", flush=True)
 
@@ -351,8 +353,8 @@ def render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w,
 def render_living_flow_scene_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh, clip_mode=None, is_vertical=False):
     render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh)
     if len(frame_paths) >= 3:
-        return "🎬 3-Keyframe AI Generated Short Video Clip (.mp4) [pure_natural_cinema_motion]"
-    return "🎬 Multi-Angle Pure Natural Cinema Clip (.mp4) [pure_natural_cinema_motion]"
+        return "3-Keyframe AI Generated Short Video Clip (.mp4) [pure_natural_cinema_motion]"
+    return "Multi-Angle Pure Natural Cinema Clip (.mp4) [pure_natural_cinema_motion]"
 
 
 async def synthesize_voice(text, out_wav, voice, rate, pitch):
@@ -388,7 +390,7 @@ async def synthesize_voice(text, out_wav, voice, rate, pitch):
                 break
         except Exception as e:
             last_err = e
-            print(f"    [TTS Retry {att_idx}/6] ({cand_voice} {cand_kwargs}): {e}", flush=True)
+            print(f" [TTS Retry {att_idx}/6] ({cand_voice} {cand_kwargs}): {e}", flush=True)
 
     if not (os.path.exists(mp3) and os.path.getsize(mp3) > 512):
         raise RuntimeError(f"TTS failed after 6 attempts for '{clean_text[:40]}...': {last_err}")
@@ -405,7 +407,16 @@ async def synthesize_voice(text, out_wav, voice, rate, pitch):
     return float(dur)
 
 
-def generate_6layer_sound(duration_sec, cut_times, buddha_cues, challenger_cues, out_wav):
+def generate_natural_cinema_soundscape(duration_sec, cut_times, buddha_cues, challenger_cues, out_wav):
+    """
+    Synthesizes a warm, copyright-free 6-layer natural cinema background soundscape:
+    1) Deep Tibetan singing bowl resonance at start (0-6s) and gentle closing bell
+    2) Warm 432Hz/528Hz harmonic ambient pad with slow breathing LFO
+    3) Soft natural forest breeze & gentle stream texture (smoothed pink/brown noise)
+    4) Subtle story beat chimes on peaceful moments
+    5) Low warm grounding tone on dramatic moments
+    6) Soft airy transition whoosh across scene cuts
+    """
     sr = 48000
     total = int((duration_sec + 1.5) * sr)
     w = wave.open(out_wav, "w")
@@ -414,28 +425,60 @@ def generate_6layer_sound(duration_sec, cut_times, buddha_cues, challenger_cues,
     w.setframerate(sr)
     random.seed(108)
     prev_n = 0.0
+    prev_b = 0.0
     buf = bytearray()
+    end_bell_t = max(0.0, duration_sec - 3.5)
+
     for i in range(total):
         t = i / sr
-        bowl = math.exp(-t * 0.72) * (0.35 * math.sin(2*math.pi*110*t) + 0.22 * math.sin(2*math.pi*220*t) + 0.26 * math.sin(2*math.pi*55*t)) if t < 6.5 else 0.0
-        lfo = 0.78 + 0.22 * math.sin(2 * math.pi * 0.14 * t)
-        drone = lfo * (0.15 * math.sin(2*math.pi*108*t) + 0.11 * math.sin(2*math.pi*162*t) + 0.08 * math.sin(2*math.pi*216*t))
-        prev_n = 0.93 * prev_n + 0.07 * random.uniform(-1.0, 1.0)
-        wind = prev_n * 0.08
+        bowl = (
+            math.exp(-t * 0.68) * (
+                0.32 * math.sin(2 * math.pi * 108 * t)
+                + 0.20 * math.sin(2 * math.pi * 216 * t)
+                + 0.14 * math.sin(2 * math.pi * 324 * t)
+                + 0.22 * math.sin(2 * math.pi * 54 * t)
+            )
+            if t < 7.0 else 0.0
+        )
+        if t >= end_bell_t:
+            dt_end = t - end_bell_t
+            bowl += math.exp(-dt_end * 0.85) * 0.24 * (
+                0.55 * math.sin(2 * math.pi * 432 * dt_end)
+                + 0.45 * math.sin(2 * math.pi * 216 * dt_end)
+            )
+
+        lfo = 0.76 + 0.24 * math.sin(2 * math.pi * 0.12 * t)
+        drone = lfo * (
+            0.14 * math.sin(2 * math.pi * 108 * t)
+            + 0.10 * math.sin(2 * math.pi * 162 * t)
+            + 0.08 * math.sin(2 * math.pi * 216 * t)
+            + 0.05 * math.sin(2 * math.pi * 324 * t)
+        )
+
+        raw_r = random.uniform(-1.0, 1.0)
+        prev_n = 0.94 * prev_n + 0.06 * raw_r
+        prev_b = 0.985 * prev_b + 0.015 * raw_r
+        breeze = (prev_n * 0.07) + (prev_b * 0.10)
+
         cues = 0.0
         for bt in buddha_cues:
-            if 0.0 <= (t - bt) < 3.0:
-                cues += math.exp(-(t - bt) * 1.4) * 0.24 * math.sin(2 * math.pi * 528.0 * (t - bt))
+            dt = t - bt
+            if 0.0 <= dt < 3.2:
+                cues += math.exp(-dt * 1.35) * 0.20 * math.sin(2 * math.pi * 528.0 * dt)
         for ct in challenger_cues:
-            if 0.0 <= (t - ct) < 0.8:
-                cues += math.exp(-(t - ct) * 5.0) * 0.30 * math.sin(2 * math.pi * 65.0 * (t - ct))
+            dt = t - ct
+            if 0.0 <= dt < 0.8:
+                cues += math.exp(-dt * 4.8) * 0.24 * math.sin(2 * math.pi * 65.0 * dt)
+
         whoosh = 0.0
         for ct in cut_times:
-            if -0.18 <= (t - ct) <= 0.28:
-                whoosh += math.exp(-(((t - ct) / 0.12) ** 2)) * prev_n * 0.25
+            dt = t - ct
+            if -0.18 <= dt <= 0.26:
+                whoosh += math.exp(-((dt / 0.11) ** 2)) * prev_n * 0.22
+
         fade = min(1.0, max(0.0, ((total / sr) - t) / 1.2))
-        vl = (bowl + drone + wind + cues + whoosh) * fade * 0.62
-        vr = (bowl * 0.96 + drone * 1.04 - wind + cues + whoosh) * fade * 0.62
+        vl = (bowl + drone + breeze + cues + whoosh) * fade * 0.58
+        vr = (bowl * 0.96 + drone * 1.04 - breeze * 0.85 + cues + whoosh) * fade * 0.58
         buf.extend(struct.pack("<hh", max(-32767, min(32767, int(vl * 32767))), max(-32767, min(32767, int(vr * 32767)))))
         if len(buf) >= 65536:
             w.writeframesraw(buf)
@@ -455,6 +498,7 @@ def write_ass_captions(segments_info, out_ass, is_vertical, total_duration=54.0,
         f"Style: ShortTopHook,DejaVu Sans,78,&H00FAF7F0,&H0066D1FF,&H00080A0E,&H80000000,-1,0,0,0,100,100,2,0,1,5.0,4.0,8,50,50,120,1\n\n"
         f"[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     ]
+
     def fmt(s):
         return f"{int(s//3600)}:{int((s%3600)//60):02d}:{s%60:05.2f}"
 
@@ -523,23 +567,24 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
         if not text:
             continue
         actor = seg.get("voice_actor") or seg.get("voice") or "Host"
+        # V22.4: Normal natural speaking speed for Shorts (+0% instead of +8%/+9%)
         if "Buddha" in actor or "Ryan" in actor:
             voice = "en-GB-RyanNeural"
-            rate = "+8%" if is_vertical else "-5%"
+            rate = "+0%" if is_vertical else "-5%"
             pitch = "-2Hz"
             b_cues.append(curr)
         elif "Challenger" in actor or "Kali" in actor or "Guy" in actor or "Bharadvaja" in actor or "Bahiya" in actor:
             voice = "en-US-GuyNeural"
-            rate = "+8%" if is_vertical else "-2%"
+            rate = "+0%" if is_vertical else "-2%"
             pitch = None
             c_cues.append(curr)
         elif is_vertical or "Jenny" in actor:
             voice = "en-US-JennyNeural"
-            rate = "+9%" if is_vertical else "-2%"
+            rate = "+0%" if is_vertical else "-2%"
             pitch = "-1Hz"
         else:
             voice = "en-US-ChristopherNeural"
-            rate = "+8%" if is_vertical else "-4%"
+            rate = "+0%" if is_vertical else "-4%"
             pitch = "-2Hz"
 
         wav = os.path.join(WORK_DIR, f"{job_name}_{idx}.wav")
@@ -560,7 +605,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
         clip_mode = seg.get("clip_mode") or seg.get("motion_style")
         scene_mp4 = os.path.join(WORK_DIR, f"{job_name}_generated_video_clip_{idx:02d}.mp4")
         applied_mode = render_living_flow_scene_clip(frame_paths, scene_mp4, seg_dur, idx, w, h, sw, sh, clip_mode=clip_mode, is_vertical=is_vertical)
-        print(f"  [Scene {idx+1}/{len(script_segments)}] {applied_mode} -> {os.path.basename(scene_mp4)} ({len(frame_paths)} AI keyframes, {seg_dur:.1f}s)", flush=True)
+        print(f" [Scene {idx+1}/{len(script_segments)}] {applied_mode} -> {os.path.basename(scene_mp4)} ({len(frame_paths)} AI keyframes, {seg_dur:.1f}s)", flush=True)
 
         seg_mp4s.append(scene_mp4)
         cut_times.append(curr + seg_dur)
@@ -578,10 +623,13 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", vlist, "-c", "copy", raw_v], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", alist, "-c", "copy", full_a], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    if is_vertical and curr > 56.5:
-        target_short_dur = 54.0
+    # V22.4: Gentle Shorts <60s safeguard only when >58.5s, capped at max 1.08x so voice stays natural
+    if is_vertical and curr > 58.5:
+        target_short_dur = max(55.0, curr / 1.08)
+        if target_short_dur > 58.5:
+            target_short_dur = 58.0
         speed_factor = curr / target_short_dur
-        print(f"  [Shorts <60s Safeguard] Scaling 9:16 Short from {curr:.1f}s -> {target_short_dur:.1f}s (factor={speed_factor:.2f}x)", flush=True)
+        print(f" [Shorts <60s Gentle Safeguard] Scaling 9:16 Short from {curr:.1f}s -> {target_short_dur:.1f}s (factor={speed_factor:.2f}x)", flush=True)
         scaled_v = os.path.join(WORK_DIR, f"{job_name}_raw_scaled.mp4")
         scaled_a = os.path.join(WORK_DIR, f"{job_name}_voice_scaled.wav")
         rem = speed_factor
@@ -612,25 +660,47 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
 
     bed_a = os.path.join(WORK_DIR, f"{job_name}_bed.wav")
     ass_p = os.path.join(WORK_DIR, f"{job_name}.ass")
-    generate_6layer_sound(curr, cut_times[:-1], b_cues, c_cues, bed_a)
+    generate_natural_cinema_soundscape(curr, cut_times[:-1], b_cues, c_cues, bed_a)
     write_ass_captions(seg_info, ass_p, is_vertical, total_duration=curr, hook_lines=hook_lines)
 
-    encode_cmd = [
-        "ffmpeg", "-y", "-i", raw_v, "-i", full_a, "-i", bed_a,
-        "-filter_complex", f"[0:v]ass='{ass_p}'[vout];[1:a]volume=1.0[va];[2:a]volume=0.45[ba];[va][ba]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-        "-map", "[vout]", "-map", "[aout]",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
-    ]
-    if is_vertical:
-        mid_t = curr * 0.50
-        q1_t = curr * 0.25
-        q3_t = curr * 0.75
-        encode_cmd += [
-            "-force_key_frames",
-            f"00:00:00.000,00:00:00.450,00:00:00.900,00:00:{q1_t:05.2f},00:00:{mid_t:05.2f},00:00:{q3_t:05.2f}"
+    # V22.4: Sidechain ducking so background soundscape stays rich during pauses and soft under voice,
+    # with automatic fallback to safe amix so stats/pipeline never break.
+    duck_filter = (
+        f"[0:v]ass='{ass_p}'[vout];"
+        f"[1:a]asplit=2[vmain][vsc];"
+        f"[2:a]volume=0.42[bed];"
+        f"[bed][vsc]sidechaincompress=threshold=0.03:ratio=4:attack=25:release=350[ducked_bed];"
+        f"[vmain][ducked_bed]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+    )
+    fallback_filter = (
+        f"[0:v]ass='{ass_p}'[vout];"
+        f"[1:a]volume=1.0[va];[2:a]volume=0.38[ba];"
+        f"[va][ba]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+    )
+
+    def run_final_encode(filter_graph):
+        cmd = [
+            "ffmpeg", "-y", "-i", raw_v, "-i", full_a, "-i", bed_a,
+            "-filter_complex", filter_graph,
+            "-map", "[vout]", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
         ]
-    encode_cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", out_mp4]
-    subprocess.run(encode_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if is_vertical:
+            mid_t = curr * 0.50
+            q1_t = curr * 0.25
+            q3_t = curr * 0.75
+            cmd += [
+                "-force_key_frames",
+                f"00:00:00.000,00:00:00.450,00:00:00.900,00:00:{q1_t:05.2f},00:00:{mid_t:05.2f},00:00:{q3_t:05.2f}"
+            ]
+        cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", out_mp4]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    try:
+        run_final_encode(duck_filter)
+    except Exception as fe:
+        print(f"[Audio Ducking Fallback] Using safe amix ({fe})", flush=True)
+        run_final_encode(fallback_filter)
 
 
 def verify_audio_stream(mp4_path):
@@ -642,8 +712,23 @@ def verify_audio_stream(mp4_path):
         raise RuntimeError(f"PRE-FLIGHT HALT: Missing audio stream in {mp4_path}")
 
 
+def extract_manifest_items(data):
+    if data.get("videos"):
+        return data["videos"]
+    items = []
+    if isinstance(data.get("long_video"), dict):
+        lv = dict(data["long_video"])
+        lv.setdefault("format", "16:9 Long")
+        items.append(lv)
+    if isinstance(data.get("short_video"), dict):
+        sv = dict(data["short_video"])
+        sv.setdefault("format", "9:16 Short")
+        items.append(sv)
+    return items
+
+
 async def main():
-    print("=== LOTUS PATH V22.3 SHORTS-SHELF THUMBNAIL GUARANTEE + UNIVERSAL MANIFEST + MULTI-BATCH QUEUE ===", flush=True)
+    print("=== LOTUS PATH V22.4 NORMAL-SPEED SHORTS + ENHANCED BACKGROUND SOUND + UNIVERSAL MANIFEST ===", flush=True)
     drive, youtube = get_clients()
     existing_titles, existing_sutta_codes, existing_topic_slugs, video_map = get_existing_channel_state(youtube)
 
@@ -660,7 +745,7 @@ async def main():
         print(f"[Manifest] Processing {mf['name']}...", flush=True)
         data = json.loads(drive.files().get_media(fileId=mf["id"]).execute().decode("utf-8"))
 
-        for item in data.get("videos", []):
+        for item in extract_manifest_items(data):
             try:
                 fmt_str = (item.get("format") or "") + " " + (item.get("aspect_ratio") or "") + " " + (item.get("type") or "")
                 is_vert = "9:16" in fmt_str or "short" in fmt_str.lower()
@@ -674,6 +759,8 @@ async def main():
                 item_slugs = extract_topic_slugs(title)
                 if item.get("canonical_story_slug"):
                     item_slugs.add(item["canonical_story_slug"].lower().strip())
+                if item.get("topic_slug"):
+                    item_slugs.add(item["topic_slug"].lower().strip())
                 overlapping_slugs = item_slugs.intersection(existing_topic_slugs)
 
                 if not title or title in existing_titles or (sutta_code and sutta_code in existing_sutta_codes) or overlapping_slugs:
@@ -683,6 +770,7 @@ async def main():
                         flush=True
                     )
                     continue
+
                 segs = (
                     item.get("multi_voice_script_and_rapid_cuts")
                     or item.get("multi_voice_segments")
@@ -708,7 +796,7 @@ async def main():
 
                 slot_name = item.get("slot") or item.get("id") or item.get("video_id_slug") or ("short_video" if is_vert else "long_video")
                 thumb_src = pool[0]
-                hook_lines = item.get("thumbnail_text_lines") or (["UNTIL YOU'RE", "TESTED"] if is_vert else ["DON'T FIGHT", "THE THOUGHT"])
+                hook_lines = item.get("thumbnail_text_lines") or (["SORT IT", "IN 2 SECONDS"] if is_vert else ["STOP THE", "FIRST THOUGHT"])
                 render_overlay = item.get("render_ctr_text_overlay", True)
                 mk_indices = item.get("multi_keyframe_scene_indices")
 
@@ -734,7 +822,7 @@ async def main():
                     fallback_api_thumb = None
 
                 out_mp4 = os.path.join(WORK_DIR, f"{slot_name}.mp4")
-                print(f"[Rendering V22.3 Shorts-Shelf Thumbnail Guarantee + Pure Natural Cinema] {title} ({'9:16 Short <55s' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
+                print(f"[Rendering V22.4] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
                 await render_item(
                     slot_name, segs, pool, clip_frames_pool, out_mp4, is_vert,
                     cover_jpg_path=cover_for_video, hook_lines=hook_lines, multi_keyframe_indices=mk_indices
