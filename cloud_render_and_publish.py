@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Lotus Path V22.5 — Public-Only YouTube Channel Inventory Check + GitHub Credit-Saver Pre-Check (--check-only)
+Lotus Path V22.6 — 100% True 1.0x Normal Speed for Shorts (Zero atempo/setpts Speed-Up + Calm -4% Natural Voice)
++ Public-Only YouTube Channel Inventory Check + GitHub Credit-Saver Pre-Check (--check-only)
 + Shorts Thumbnail Processing-Wait + 9:16 Primary API Thumbnail + 1.2s Poster Fix
-+ Normal-Speed Shorts (+0%) + Enhanced Background Sound + Universal Manifest Schema Compatibility
++ Enhanced Natural Cinema Background Sound + Universal Manifest Schema Compatibility
 """
 
 import os
@@ -28,7 +29,7 @@ from googleapiclient.http import MediaFileUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v22_5"
+WORK_DIR = "/tmp/lotuspath_v22_6"
 os.makedirs(WORK_DIR, exist_ok=True)
 
 CANONICAL_TOPIC_SLUGS = [
@@ -38,7 +39,7 @@ CANONICAL_TOPIC_SLUGS = [
     "patacara", "sigalovada", "karaniya", "mangala", "ratana", "kalama",
     "vyagghapajja", "parabhava", "vasala", "samannaphala", "mahaparinibbana",
     "satipatthana", "anapanasati", "dhammacakkappavattana", "anattalakkhana",
-    "dvedhavitakka",
+    "dvedhavitakka", "vitakkasanthana",
 ]
 
 
@@ -87,11 +88,6 @@ def extract_topic_slugs(text_str):
 
 
 def get_existing_channel_state(youtube):
-    """
-    Fetches all items from the channel's uploads playlist, then checks videos.list(part='snippet,status')
-    so ONLY genuinely PUBLIC videos count as live duplicates. Private/unlisted/failed videos are logged
-    separately and do not block new uploads.
-    """
     titles = set()
     sutta_codes = set()
     topic_slugs = set()
@@ -356,29 +352,29 @@ def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical, prefix="scene"
 def render_single_camera_shot(img_path, out_mp4, shot_dur, mode_idx, w, h, sw, sh, shot_style="wide"):
     frames = max(20, int(shot_dur * 30))
     if shot_style == "close":
-        z = f"1.22+0.12*(on/{frames})"
-        x = f"iw/2-(iw/zoom/2)+cos(on/16)*28"
-        y = f"ih/2.25-(ih/zoom/2)+sin(on/20)*16"
+        z = f"1.18+0.10*(on/{frames})"
+        x = f"iw/2-(iw/zoom/2)+cos(on/20)*20"
+        y = f"ih/2.25-(ih/zoom/2)+sin(on/24)*12"
     elif shot_style == "action_sweep":
-        z = f"1.14+0.08*sin(on/14)"
+        z = f"1.12+0.06*sin(on/18)"
         x = f"(iw-iw/zoom)*(on/{frames})"
-        y = f"ih/2-(ih/zoom/2)+sin(on/14)*20"
+        y = f"ih/2-(ih/zoom/2)+sin(on/18)*14"
     else:
         mode = mode_idx % 4
         if mode == 0:
-            z = f"1.04+0.15*(on/{frames})"
-            x = f"iw/2-(iw/zoom/2)+sin(on/22)*22"
+            z = f"1.04+0.12*(on/{frames})"
+            x = f"iw/2-(iw/zoom/2)+sin(on/26)*16"
             y = f"ih/2-(ih/zoom/2)"
         elif mode == 1:
-            z = "1.15"
+            z = "1.12"
             x = f"(iw-iw/zoom)*(on/{frames})"
-            y = f"ih/2-(ih/zoom/2)+cos(on/24)*14"
+            y = f"ih/2-(ih/zoom/2)+cos(on/28)*10"
         elif mode == 2:
-            z = f"1.20-0.15*(on/{frames})"
+            z = f"1.16-0.12*(on/{frames})"
             x = f"iw/2-(iw/zoom/2)"
-            y = f"ih/2-(ih/zoom/2)+sin(on/20)*16"
+            y = f"ih/2-(ih/zoom/2)+sin(on/24)*12"
         else:
-            z = f"1.10+0.12*(on/{frames})"
+            z = f"1.08+0.10*(on/{frames})"
             x = f"(iw-iw/zoom)*(1-on/{frames})"
             y = f"ih/2-(ih/zoom/2)"
 
@@ -396,9 +392,13 @@ def render_single_camera_shot(img_path, out_mp4, shot_dur, mode_idx, w, h, sw, s
 
 
 def render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh):
-    xfade_dur = 0.36
-    target_beat = 1.65 if w < h else 2.15
-    num_beats = max(3, min(7, int(round(seg_dur / target_beat))))
+    """
+    V22.6: Calm, natural camera pacing for BOTH Long and Short videos (target_beat = 2.20s)
+    so Short visuals never look rushed or frantic.
+    """
+    xfade_dur = 0.38
+    target_beat = 2.20
+    num_beats = max(2, min(6, int(round(seg_dur / target_beat))))
     beat_dur = round((seg_dur + (num_beats - 1) * xfade_dur) / num_beats, 3)
 
     styles = ["wide", "action_sweep", "close", "action_sweep"]
@@ -437,8 +437,8 @@ def render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w,
 def render_living_flow_scene_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh, clip_mode=None, is_vertical=False):
     render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh)
     if len(frame_paths) >= 3:
-        return "3-Keyframe AI Generated Short Video Clip (.mp4) [pure_natural_cinema_motion]"
-    return "Multi-Angle Pure Natural Cinema Clip (.mp4) [pure_natural_cinema_motion]"
+        return "3-Keyframe AI Generated Short Video Clip (.mp4) [1.0x_normal_cinema_speed]"
+    return "Multi-Angle Pure Natural Cinema Clip (.mp4) [1.0x_normal_cinema_speed]"
 
 
 async def synthesize_voice(text, out_wav, voice, rate, pitch):
@@ -455,10 +455,10 @@ async def synthesize_voice(text, out_wav, voice, rate, pitch):
     attempts = [
         (voice, kwargs_attempt1, 0.2),
         (voice, {}, 1.0),
-        ("en-US-ChristopherNeural", {}, 1.5),
-        ("en-US-JennyNeural", {}, 2.0),
-        ("en-US-AriaNeural", {}, 2.5),
-        ("en-GB-RyanNeural", {}, 3.0),
+        ("en-US-ChristopherNeural", {"rate": "-4%"}, 1.5),
+        ("en-GB-RyanNeural", {"rate": "-4%"}, 2.0),
+        ("en-US-AriaNeural", {"rate": "-4%"}, 2.5),
+        ("en-US-JennyNeural", {"rate": "-4%"}, 3.0),
     ]
 
     last_err = None
@@ -610,7 +610,8 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
     cover_dur = 1.20 if (is_vertical and cover_jpg_path and os.path.exists(cover_jpg_path)) else 0.0
 
     scene_imgs = images_pool[1:] if len(images_pool) > len(script_segments) else images_pool
-    pad_amount = 0.14 if is_vertical else 0.40
+    # V22.6: Natural 0.30s breathing pause between Short scenes (instead of rushed 0.14s)
+    pad_amount = 0.30 if is_vertical else 0.40
     mk_map = {}
     if multi_keyframe_indices:
         for pair_idx, s_idx in enumerate(multi_keyframe_indices):
@@ -642,23 +643,25 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
         if not text:
             continue
         actor = seg.get("voice_actor") or seg.get("voice") or "Host"
+        # V22.6: Identical calm, unhurried narration speed for BOTH Shorts and Long videos!
+        # Uses en-US-ChristopherNeural / en-GB-RyanNeural at -4% / -5% so Short voiceover is 100% natural.
         if "Buddha" in actor or "Ryan" in actor:
             voice = "en-GB-RyanNeural"
-            rate = "+0%" if is_vertical else "-5%"
+            rate = "-5%"
             pitch = "-2Hz"
             b_cues.append(curr)
         elif "Challenger" in actor or "Kali" in actor or "Guy" in actor or "Bharadvaja" in actor or "Bahiya" in actor:
             voice = "en-US-GuyNeural"
-            rate = "+0%" if is_vertical else "-2%"
+            rate = "-3%"
             pitch = None
             c_cues.append(curr)
-        elif is_vertical or "Jenny" in actor:
+        elif "Jenny" in actor:
             voice = "en-US-JennyNeural"
-            rate = "+0%" if is_vertical else "-2%"
+            rate = "-4%"
             pitch = "-1Hz"
         else:
             voice = "en-US-ChristopherNeural"
-            rate = "+0%" if is_vertical else "-4%"
+            rate = "-4%"
             pitch = "-2Hz"
 
         wav = os.path.join(WORK_DIR, f"{job_name}_{idx}.wav")
@@ -697,40 +700,9 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", vlist, "-c", "copy", raw_v], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", alist, "-c", "copy", full_a], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    if is_vertical and curr > 58.5:
-        target_short_dur = max(55.0, curr / 1.08)
-        if target_short_dur > 58.5:
-            target_short_dur = 58.0
-        speed_factor = curr / target_short_dur
-        print(f" [Shorts <60s Gentle Safeguard] Scaling 9:16 Short from {curr:.1f}s -> {target_short_dur:.1f}s (factor={speed_factor:.2f}x)", flush=True)
-        scaled_v = os.path.join(WORK_DIR, f"{job_name}_raw_scaled.mp4")
-        scaled_a = os.path.join(WORK_DIR, f"{job_name}_voice_scaled.wav")
-        rem = speed_factor
-        atempo_chain = []
-        while rem > 2.0:
-            atempo_chain.append("atempo=1.8")
-            rem /= 1.8
-        atempo_chain.append(f"atempo={rem:.4f}")
-        subprocess.run([
-            "ffmpeg", "-y", "-i", raw_v,
-            "-vf", f"setpts=PTS/{speed_factor:.5f},fps=30",
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", scaled_v
-        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run([
-            "ffmpeg", "-y", "-i", full_a,
-            "-af", ",".join(atempo_chain),
-            "-ar", "48000", "-ac", "2", scaled_a
-        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        raw_v = scaled_v
-        full_a = scaled_a
-        for s in seg_info:
-            s["start"] /= speed_factor
-            s["duration"] /= speed_factor
-        cut_times = [ct / speed_factor for ct in cut_times]
-        b_cues = [bc / speed_factor for bc in b_cues]
-        c_cues = [cc / speed_factor for cc in c_cues]
-        cover_dur /= speed_factor
-        curr = target_short_dur
+    # V22.6: ZERO post-render setpts/atempo speed-up!
+    # Both video and voiceover remain at 100% true 1.0x natural speed (YouTube Shorts natively supports up to 3 minutes).
+    print(f" [1.0x Natural Speed Lock] Keeping exact 1.0x video and voiceover duration ({curr:.1f}s) with zero time-stretching.", flush=True)
 
     bed_a = os.path.join(WORK_DIR, f"{job_name}_bed.wav")
     ass_p = os.path.join(WORK_DIR, f"{job_name}.ass")
@@ -786,7 +758,7 @@ def verify_audio_stream(mp4_path):
 
 async def main():
     check_only = "--check-only" in sys.argv
-    print("=== LOTUS PATH V22.5 PUBLIC-ONLY CHANNEL CHECK + CREDIT-SAVER + SHORTS THUMBNAIL FIX ===", flush=True)
+    print("=== LOTUS PATH V22.6 100% 1.0x NORMAL SHORT SPEED + ZERO ATEMPO/SETPTS + SHORTS THUMBNAIL FIX ===", flush=True)
     drive, youtube = get_clients()
     existing_titles, existing_sutta_codes, existing_topic_slugs, video_map = get_existing_channel_state(youtube)
 
@@ -862,7 +834,7 @@ async def main():
 
                 slot_name = item.get("slot") or item.get("id") or item.get("video_id_slug") or ("short_video" if is_vert else "long_video")
                 thumb_src = pool[0]
-                hook_lines = item.get("thumbnail_text_lines") or (["SORT IT", "IN 2 SECONDS"] if is_vert else ["STOP THE", "FIRST THOUGHT"])
+                hook_lines = item.get("thumbnail_text_lines") or (["WHO DO YOU", "LOVE MOST?"] if is_vert else ["KNOCK IT", "RIGHT OUT"])
                 render_overlay = item.get("render_ctr_text_overlay", True)
                 mk_indices = item.get("multi_keyframe_scene_indices")
 
@@ -888,7 +860,7 @@ async def main():
                     fallback_api_thumb = None
 
                 out_mp4 = os.path.join(WORK_DIR, f"{slot_name}.mp4")
-                print(f"[Rendering V22.5] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
+                print(f"[Rendering V22.6] {title} ({'9:16 Short (1.0x Normal Speed)' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
                 await render_item(
                     slot_name, segs, pool, clip_frames_pool, out_mp4, is_vert,
                     cover_jpg_path=cover_for_video, hook_lines=hook_lines, multi_keyframe_indices=mk_indices
