@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Lotus Path V22.5 — GitHub Credit-Saver Pre-Check (--check-only) + Shorts Thumbnail Processing-Wait
-+ 9:16 Primary API Thumbnail + 1.2s Poster Fix + Normal-Speed Shorts (+0%) + Enhanced Background Sound
-+ Universal Manifest Schema Compatibility (videos[] AND long_video/short_video, doc_ids & visual_doc_ids)
+Lotus Path V22.5 — Public-Only YouTube Channel Inventory Check + GitHub Credit-Saver Pre-Check (--check-only)
++ Shorts Thumbnail Processing-Wait + 9:16 Primary API Thumbnail + 1.2s Poster Fix
++ Normal-Speed Shorts (+0%) + Enhanced Background Sound + Universal Manifest Schema Compatibility
 """
 
 import os
@@ -87,31 +87,57 @@ def extract_topic_slugs(text_str):
 
 
 def get_existing_channel_state(youtube):
+    """
+    Fetches all items from the channel's uploads playlist, then checks videos.list(part='snippet,status')
+    so ONLY genuinely PUBLIC videos count as live duplicates. Private/unlisted/failed videos are logged
+    separately and do not block new uploads.
+    """
     titles = set()
     sutta_codes = set()
     topic_slugs = set()
     video_map = {}
+
     ch = youtube.channels().list(part="contentDetails,snippet", mine=True).execute()
     ch_item = ch["items"][0]
     print(f"[YouTube] Connected to: {ch_item['snippet']['title']} ({ch_item['id']})", flush=True)
     uploads_pl = ch_item["contentDetails"]["relatedPlaylists"]["uploads"]
+
+    all_video_ids = []
     req = youtube.playlistItems().list(part="snippet", playlistId=uploads_pl, maxResults=50)
     while req:
         resp = req.execute()
         for item in resp.get("items", []):
-            t = item["snippet"]["title"]
-            desc = item["snippet"].get("description", "")
-            vid_id = item["snippet"]["resourceId"]["videoId"]
-            titles.add(t)
-            video_map[vid_id] = t
-            code = extract_sutta_code(t) or extract_sutta_code(desc)
-            if code:
-                sutta_codes.add(code)
-            topic_slugs.update(extract_topic_slugs(t))
+            all_video_ids.append(item["snippet"]["resourceId"]["videoId"])
         req = youtube.playlistItems().list_next(req, resp)
+
+    public_count = 0
+    non_public_count = 0
+    for i in range(0, len(all_video_ids), 50):
+        batch_ids = all_video_ids[i:i + 50]
+        vresp = youtube.videos().list(part="snippet,status", id=",".join(batch_ids)).execute()
+        for v in vresp.get("items", []):
+            vid_id = v["id"]
+            t = v["snippet"]["title"]
+            desc = v["snippet"].get("description", "")
+            privacy = v.get("status", {}).get("privacyStatus", "unknown")
+            upload_status = v.get("status", {}).get("uploadStatus", "unknown")
+            code = extract_sutta_code(t) or extract_sutta_code(desc)
+
+            if privacy == "public" and upload_status == "processed":
+                public_count += 1
+                titles.add(t)
+                video_map[vid_id] = t
+                if code:
+                    sutta_codes.add(code)
+                topic_slugs.update(extract_topic_slugs(t))
+                print(f"  [PUBLIC LIVE] {vid_id} | Code={code} | {t}", flush=True)
+            else:
+                non_public_count += 1
+                print(f"  [NON-PUBLIC ({privacy}/{upload_status}) — NOT BLOCKING] {vid_id} | Code={code} | {t}", flush=True)
+
     print(
-        f"[YouTube] Found {len(titles)} live videos on channel "
-        f"(Live Sutta codes: {sorted(sutta_codes)}, Live Topic Slugs: {sorted(topic_slugs)}).",
+        f"[YouTube] Channel Summary: {public_count} PUBLIC live videos, {non_public_count} non-public skipped "
+        f"(Live Public Sutta codes: {sorted(sutta_codes)}, Live Topic Slugs: {sorted(topic_slugs)}).",
         flush=True
     )
     return titles, sutta_codes, topic_slugs, video_map
@@ -149,7 +175,7 @@ def check_has_unpublished_work(drive, existing_titles, existing_sutta_codes, exi
             if title and title not in existing_titles and not (sutta_code and sutta_code in existing_sutta_codes) and not overlapping_slugs:
                 print(f"[Pre-Check] Found unpublished video queued in {mf['name']}: {title}", flush=True)
                 return True
-    print("[Pre-Check] All videos in newest manifests are already live on YouTube. Skipping FFmpeg install to save GitHub credits!", flush=True)
+    print("[Pre-Check] All videos in newest manifests are already public on YouTube. Skipping FFmpeg install to save GitHub credits!", flush=True)
     return False
 
 
@@ -760,7 +786,7 @@ def verify_audio_stream(mp4_path):
 
 async def main():
     check_only = "--check-only" in sys.argv
-    print("=== LOTUS PATH V22.5 CREDIT-SAVER PRE-CHECK + SHORTS THUMBNAIL FIX + NORMAL SPEED ===", flush=True)
+    print("=== LOTUS PATH V22.5 PUBLIC-ONLY CHANNEL CHECK + CREDIT-SAVER + SHORTS THUMBNAIL FIX ===", flush=True)
     drive, youtube = get_clients()
     existing_titles, existing_sutta_codes, existing_topic_slugs, video_map = get_existing_channel_state(youtube)
 
@@ -805,7 +831,7 @@ async def main():
 
                 if not title or title in existing_titles or (sutta_code and sutta_code in existing_sutta_codes) or overlapping_slugs:
                     print(
-                        f"[Skip Duplicate — Already Live on Channel] {title} "
+                        f"[Skip Duplicate — Already Public on Channel] {title} "
                         f"(Code: {sutta_code}, Overlapping Topic Slugs: {sorted(overlapping_slugs)})",
                         flush=True
                     )
