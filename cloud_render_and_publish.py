@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Lotus Path V22.5 — Shorts Thumbnail Processing-Wait + 9:16 Primary API Thumbnail + 1.2s Poster Fix
-+ Normal-Speed Shorts (+0%) + Enhanced Natural Cinema Background Sound Effects
+Lotus Path V22.5 — GitHub Credit-Saver Pre-Check (--check-only) + Shorts Thumbnail Processing-Wait
++ 9:16 Primary API Thumbnail + 1.2s Poster Fix + Normal-Speed Shorts (+0%) + Enhanced Background Sound
 + Universal Manifest Schema Compatibility (videos[] AND long_video/short_video, doc_ids & visual_doc_ids)
-+ Multi-Manifest Catch-Up Queue + Strict Live-Channel Topic Deduplication + Bulletproof 6-Attempt Edge-TTS
 """
 
 import os
 import io
 import re
+import sys
 import json
 import time
 import wave
@@ -19,7 +19,6 @@ import base64
 import asyncio
 import subprocess
 import urllib.request
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 
 from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
@@ -118,7 +117,44 @@ def get_existing_channel_state(youtube):
     return titles, sutta_codes, topic_slugs, video_map
 
 
+def extract_manifest_items(data):
+    if data.get("videos"):
+        return data["videos"]
+    items = []
+    if isinstance(data.get("long_video"), dict):
+        lv = dict(data["long_video"])
+        lv.setdefault("format", "16:9 Long")
+        items.append(lv)
+    if isinstance(data.get("short_video"), dict):
+        sv = dict(data["short_video"])
+        sv.setdefault("format", "9:16 Short")
+        items.append(sv)
+    return items
+
+
+def check_has_unpublished_work(drive, existing_titles, existing_sutta_codes, existing_topic_slugs):
+    q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
+    manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=3, fields="files(id, name)").execute().get("files", [])
+    for mf in manifests:
+        data = json.loads(drive.files().get_media(fileId=mf["id"]).execute().decode("utf-8"))
+        for item in extract_manifest_items(data):
+            title = sanitize_title(item.get("title", ""))
+            sutta_code = extract_sutta_code(title) or extract_sutta_code(item.get("sutta_code", ""))
+            item_slugs = extract_topic_slugs(title)
+            if item.get("canonical_story_slug"):
+                item_slugs.add(item["canonical_story_slug"].lower().strip())
+            if item.get("topic_slug"):
+                item_slugs.add(item["topic_slug"].lower().strip())
+            overlapping_slugs = item_slugs.intersection(existing_topic_slugs)
+            if title and title not in existing_titles and not (sutta_code and sutta_code in existing_sutta_codes) and not overlapping_slugs:
+                print(f"[Pre-Check] Found unpublished video queued in {mf['name']}: {title}", flush=True)
+                return True
+    print("[Pre-Check] All videos in newest manifests are already live on YouTube. Skipping FFmpeg install to save GitHub credits!", flush=True)
+    return False
+
+
 def load_bold_font(size_px):
+    from PIL import ImageFont
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
@@ -135,6 +171,7 @@ def load_bold_font(size_px):
 
 
 def build_most_ctr_premium_thumbnail(src_img_path, out_jpg_path, hook_lines=None, render_text_overlay=True, is_vertical=False):
+    from PIL import Image, ImageDraw, ImageEnhance
     target_w, target_h = (1080, 1920) if is_vertical else (1920, 1080)
     with Image.open(src_img_path) as im:
         im = im.convert("RGB")
@@ -186,11 +223,6 @@ def build_most_ctr_premium_thumbnail(src_img_path, out_jpg_path, hook_lines=None
 
 
 def wait_for_video_processing(youtube, vid_id, max_wait_sec=90):
-    """
-    Wait until YouTube finishes processing the uploaded video before calling thumbnails.set().
-    YouTube Data API v3 docs warn that calling thumbnails.set() before processing completes
-    can cause custom thumbnails to not be applied on Shorts.
-    """
     start_t = time.time()
     while (time.time() - start_t) < max_wait_sec:
         try:
@@ -209,7 +241,6 @@ def wait_for_video_processing(youtube, vid_id, max_wait_sec=90):
 
 
 def upload_thumbnail_with_retry(youtube, vid_id, primary_jpg_path, fallback_jpg_path=None, is_vertical=False):
-    # Wait for YouTube processing to finish so Shorts don't drop the API thumbnail
     wait_for_video_processing(youtube, vid_id, max_wait_sec=90 if is_vertical else 45)
 
     paths_to_try = [primary_jpg_path]
@@ -236,6 +267,7 @@ def upload_thumbnail_with_retry(youtube, vid_id, primary_jpg_path, fallback_jpg_
 
 
 def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical, prefix="scene"):
+    from PIL import Image
     if isinstance(doc_ids_list, str):
         doc_ids_list = [doc_ids_list]
     if not doc_ids_list:
@@ -726,25 +758,19 @@ def verify_audio_stream(mp4_path):
         raise RuntimeError(f"PRE-FLIGHT HALT: Missing audio stream in {mp4_path}")
 
 
-def extract_manifest_items(data):
-    if data.get("videos"):
-        return data["videos"]
-    items = []
-    if isinstance(data.get("long_video"), dict):
-        lv = dict(data["long_video"])
-        lv.setdefault("format", "16:9 Long")
-        items.append(lv)
-    if isinstance(data.get("short_video"), dict):
-        sv = dict(data["short_video"])
-        sv.setdefault("format", "9:16 Short")
-        items.append(sv)
-    return items
-
-
 async def main():
-    print("=== LOTUS PATH V22.5 SHORTS THUMBNAIL PROCESSING-WAIT + 9:16 API FIX + NORMAL SPEED ===", flush=True)
+    check_only = "--check-only" in sys.argv
+    print("=== LOTUS PATH V22.5 CREDIT-SAVER PRE-CHECK + SHORTS THUMBNAIL FIX + NORMAL SPEED ===", flush=True)
     drive, youtube = get_clients()
     existing_titles, existing_sutta_codes, existing_topic_slugs, video_map = get_existing_channel_state(youtube)
+
+    if check_only:
+        has_work = check_has_unpublished_work(drive, existing_titles, existing_sutta_codes, existing_topic_slugs)
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as f:
+                f.write(f"has_work={'true' if has_work else 'false'}\n")
+        return
 
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
     manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=3, fields="files(id, name)").execute().get("files", [])
@@ -824,7 +850,6 @@ async def main():
                         thumb_src, thumb_api_16x9_jpg, hook_lines=hook_lines, render_text_overlay=render_overlay, is_vertical=False
                     )
                     cover_for_video = thumb_vert_jpg
-                    # V22.5: Send 9:16 (1080x1920) primary thumbnail to YouTube API for Shorts!
                     primary_api_thumb = thumb_vert_jpg
                     fallback_api_thumb = thumb_api_16x9_jpg
                 else:
