@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Lotus Path V22.4 — Normal-Speed Shorts + Enhanced Natural Cinema Background Sound Effects
-+ 100% Shorts-Shelf Thumbnail Guarantee (Top-Safe-Zone Hook + 0.9s Poster + API)
+Lotus Path V22.5 — Shorts Thumbnail Processing-Wait + 9:16 Primary API Thumbnail + 1.2s Poster Fix
++ Normal-Speed Shorts (+0%) + Enhanced Natural Cinema Background Sound Effects
 + Universal Manifest Schema Compatibility (videos[] AND long_video/short_video, doc_ids & visual_doc_ids)
 + Multi-Manifest Catch-Up Queue + Strict Live-Channel Topic Deduplication + Bulletproof 6-Attempt Edge-TTS
 """
@@ -29,7 +29,7 @@ from googleapiclient.http import MediaFileUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v22_4"
+WORK_DIR = "/tmp/lotuspath_v22_5"
 os.makedirs(WORK_DIR, exist_ok=True)
 
 CANONICAL_TOPIC_SLUGS = [
@@ -185,7 +185,33 @@ def build_most_ctr_premium_thumbnail(src_img_path, out_jpg_path, hook_lines=None
     return out_jpg_path
 
 
-def upload_thumbnail_with_retry(youtube, vid_id, primary_jpg_path, fallback_jpg_path=None):
+def wait_for_video_processing(youtube, vid_id, max_wait_sec=90):
+    """
+    Wait until YouTube finishes processing the uploaded video before calling thumbnails.set().
+    YouTube Data API v3 docs warn that calling thumbnails.set() before processing completes
+    can cause custom thumbnails to not be applied on Shorts.
+    """
+    start_t = time.time()
+    while (time.time() - start_t) < max_wait_sec:
+        try:
+            resp = youtube.videos().list(part="processingDetails,status", id=vid_id).execute()
+            items = resp.get("items", [])
+            if items:
+                proc_status = items[0].get("processingDetails", {}).get("processingStatus", "")
+                if proc_status in ("succeeded", "failed", "terminated"):
+                    print(f"[Processing Check] {vid_id} status={proc_status} ({time.time() - start_t:.1f}s)", flush=True)
+                    return proc_status == "succeeded"
+        except Exception as pe:
+            print(f"[Processing Check Note] {vid_id}: {pe}", flush=True)
+        time.sleep(5.0)
+    print(f"[Processing Check] {vid_id} timed out after {max_wait_sec}s, proceeding with thumbnail set.", flush=True)
+    return False
+
+
+def upload_thumbnail_with_retry(youtube, vid_id, primary_jpg_path, fallback_jpg_path=None, is_vertical=False):
+    # Wait for YouTube processing to finish so Shorts don't drop the API thumbnail
+    wait_for_video_processing(youtube, vid_id, max_wait_sec=90 if is_vertical else 45)
+
     paths_to_try = [primary_jpg_path]
     if fallback_jpg_path and os.path.exists(fallback_jpg_path) and fallback_jpg_path != primary_jpg_path:
         paths_to_try.append(fallback_jpg_path)
@@ -205,7 +231,7 @@ def upload_thumbnail_with_retry(youtube, vid_id, primary_jpg_path, fallback_jpg_
                 return True
             except Exception as te:
                 print(f"[Thumbnail Attempt {attempt}/3 on path #{p_idx+1} Note] ({vid_id}): {te}", flush=True)
-                time.sleep(2.0)
+                time.sleep(3.0)
     return False
 
 
@@ -408,15 +434,6 @@ async def synthesize_voice(text, out_wav, voice, rate, pitch):
 
 
 def generate_natural_cinema_soundscape(duration_sec, cut_times, buddha_cues, challenger_cues, out_wav):
-    """
-    Synthesizes a warm, copyright-free 6-layer natural cinema background soundscape:
-    1) Deep Tibetan singing bowl resonance at start (0-6s) and gentle closing bell
-    2) Warm 432Hz/528Hz harmonic ambient pad with slow breathing LFO
-    3) Soft natural forest breeze & gentle stream texture (smoothed pink/brown noise)
-    4) Subtle story beat chimes on peaceful moments
-    5) Low warm grounding tone on dramatic moments
-    6) Soft airy transition whoosh across scene cuts
-    """
     sr = 48000
     total = int((duration_sec + 1.5) * sr)
     w = wave.open(out_wav, "w")
@@ -488,7 +505,7 @@ def generate_natural_cinema_soundscape(duration_sec, cut_times, buddha_cues, cha
     w.close()
 
 
-def write_ass_captions(segments_info, out_ass, is_vertical, total_duration=54.0, hook_lines=None):
+def write_ass_captions(segments_info, out_ass, is_vertical, total_duration=54.0, hook_lines=None, cover_dur=1.20):
     px, py = (1080, 1920) if is_vertical else (1920, 1080)
     fs, mv = (64, 260) if is_vertical else (54, 95)
     lines = [
@@ -506,7 +523,7 @@ def write_ass_captions(segments_info, out_ass, is_vertical, total_duration=54.0,
         l1 = hook_lines[0].upper().strip() if len(hook_lines) > 0 else ""
         l2 = hook_lines[1].upper().strip() if len(hook_lines) > 1 else ""
         hook_ass_text = r"{\c&H00FAF7F0&}" + l1 + (r"\N{\c&H0066D1FF&}" + l2 if l2 else "")
-        lines.append(f"Dialogue: 1,{fmt(0.90)},{fmt(max(1.0, total_duration))},ShortTopHook,,0,0,0,,{hook_ass_text}\n")
+        lines.append(f"Dialogue: 1,{fmt(cover_dur)},{fmt(max(cover_dur + 0.5, total_duration))},ShortTopHook,,0,0,0,,{hook_ass_text}\n")
 
     for seg in segments_info:
         words = seg["text"].split()
@@ -532,6 +549,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
     sw, sh = (1296, 2304) if is_vertical else (2304, 1296)
     seg_wavs, seg_mp4s, seg_info, cut_times, b_cues, c_cues = [], [], [], [], [], []
     curr = 0.0
+    cover_dur = 1.20 if (is_vertical and cover_jpg_path and os.path.exists(cover_jpg_path)) else 0.0
 
     scene_imgs = images_pool[1:] if len(images_pool) > len(script_segments) else images_pool
     pad_amount = 0.14 if is_vertical else 0.40
@@ -540,8 +558,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
         for pair_idx, s_idx in enumerate(multi_keyframe_indices):
             mk_map[s_idx] = [pair_idx * 2, pair_idx * 2 + 1]
 
-    if is_vertical and cover_jpg_path and os.path.exists(cover_jpg_path):
-        cover_dur = 0.90
+    if cover_dur > 0.0:
         cover_frames = int(cover_dur * 30)
         cover_mp4 = os.path.join(WORK_DIR, f"{job_name}_cover_intro.mp4")
         cover_wav = os.path.join(WORK_DIR, f"{job_name}_cover_intro.wav")
@@ -549,7 +566,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
             "ffmpeg", "-y", "-loop", "1", "-i", cover_jpg_path,
             "-vf", (
                 f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
-                f"zoompan=z='1.0+0.04*(on/{cover_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={cover_frames}:s={w}x{h}:fps=30,"
+                f"zoompan=z='1.0+0.03*(on/{cover_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={cover_frames}:s={w}x{h}:fps=30,"
                 f"format=yuv420p"
             ),
             "-t", f"{cover_dur:.3f}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", cover_mp4
@@ -567,7 +584,6 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
         if not text:
             continue
         actor = seg.get("voice_actor") or seg.get("voice") or "Host"
-        # V22.4: Normal natural speaking speed for Shorts (+0% instead of +8%/+9%)
         if "Buddha" in actor or "Ryan" in actor:
             voice = "en-GB-RyanNeural"
             rate = "+0%" if is_vertical else "-5%"
@@ -623,7 +639,6 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", vlist, "-c", "copy", raw_v], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", alist, "-c", "copy", full_a], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # V22.4: Gentle Shorts <60s safeguard only when >58.5s, capped at max 1.08x so voice stays natural
     if is_vertical and curr > 58.5:
         target_short_dur = max(55.0, curr / 1.08)
         if target_short_dur > 58.5:
@@ -656,15 +671,14 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
         cut_times = [ct / speed_factor for ct in cut_times]
         b_cues = [bc / speed_factor for bc in b_cues]
         c_cues = [cc / speed_factor for cc in c_cues]
+        cover_dur /= speed_factor
         curr = target_short_dur
 
     bed_a = os.path.join(WORK_DIR, f"{job_name}_bed.wav")
     ass_p = os.path.join(WORK_DIR, f"{job_name}.ass")
     generate_natural_cinema_soundscape(curr, cut_times[:-1], b_cues, c_cues, bed_a)
-    write_ass_captions(seg_info, ass_p, is_vertical, total_duration=curr, hook_lines=hook_lines)
+    write_ass_captions(seg_info, ass_p, is_vertical, total_duration=curr, hook_lines=hook_lines, cover_dur=cover_dur)
 
-    # V22.4: Sidechain ducking so background soundscape stays rich during pauses and soft under voice,
-    # with automatic fallback to safe amix so stats/pipeline never break.
     duck_filter = (
         f"[0:v]ass='{ass_p}'[vout];"
         f"[1:a]asplit=2[vmain][vsc];"
@@ -691,7 +705,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
             q3_t = curr * 0.75
             cmd += [
                 "-force_key_frames",
-                f"00:00:00.000,00:00:00.450,00:00:00.900,00:00:{q1_t:05.2f},00:00:{mid_t:05.2f},00:00:{q3_t:05.2f}"
+                f"00:00:00.000,00:00:00.500,00:00:01.000,00:00:01.200,00:00:{q1_t:05.2f},00:00:{mid_t:05.2f},00:00:{q3_t:05.2f}"
             ]
         cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", out_mp4]
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -728,7 +742,7 @@ def extract_manifest_items(data):
 
 
 async def main():
-    print("=== LOTUS PATH V22.4 NORMAL-SPEED SHORTS + ENHANCED BACKGROUND SOUND + UNIVERSAL MANIFEST ===", flush=True)
+    print("=== LOTUS PATH V22.5 SHORTS THUMBNAIL PROCESSING-WAIT + 9:16 API FIX + NORMAL SPEED ===", flush=True)
     drive, youtube = get_clients()
     existing_titles, existing_sutta_codes, existing_topic_slugs, video_map = get_existing_channel_state(youtube)
 
@@ -810,8 +824,9 @@ async def main():
                         thumb_src, thumb_api_16x9_jpg, hook_lines=hook_lines, render_text_overlay=render_overlay, is_vertical=False
                     )
                     cover_for_video = thumb_vert_jpg
-                    primary_api_thumb = thumb_api_16x9_jpg
-                    fallback_api_thumb = thumb_vert_jpg
+                    # V22.5: Send 9:16 (1080x1920) primary thumbnail to YouTube API for Shorts!
+                    primary_api_thumb = thumb_vert_jpg
+                    fallback_api_thumb = thumb_api_16x9_jpg
                 else:
                     thumb_16x9_jpg = os.path.join(WORK_DIR, f"{slot_name}_most_ctr_16x9.jpg")
                     build_most_ctr_premium_thumbnail(
@@ -822,7 +837,7 @@ async def main():
                     fallback_api_thumb = None
 
                 out_mp4 = os.path.join(WORK_DIR, f"{slot_name}.mp4")
-                print(f"[Rendering V22.4] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
+                print(f"[Rendering V22.5] {title} ({'9:16 Short' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
                 await render_item(
                     slot_name, segs, pool, clip_frames_pool, out_mp4, is_vert,
                     cover_jpg_path=cover_for_video, hook_lines=hook_lines, multi_keyframe_indices=mk_indices
@@ -857,7 +872,10 @@ async def main():
                 vid_id = resp["id"]
                 print(f"[PUBLISHED LIVE] {title} -> https://youtu.be/{vid_id}", flush=True)
 
-                upload_thumbnail_with_retry(youtube, vid_id, primary_api_thumb, fallback_jpg_path=fallback_api_thumb)
+                upload_thumbnail_with_retry(
+                    youtube, vid_id, primary_api_thumb,
+                    fallback_jpg_path=fallback_api_thumb, is_vertical=is_vert
+                )
 
                 if not is_vert:
                     published_long_count += 1
