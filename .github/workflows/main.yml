@@ -1,46 +1,50 @@
-name: Lotus Path V22.3 Fast-Polling Cloud Renderer & Publisher
+name: Lotus Path V22.5 Credit-Saver Cloud Renderer & Publisher
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    # Primary runs ~50m after Gemini's 12:00 AM, 8:00 AM, and 4:00 PM IST windows (off-peak minute :23)
+    - cron: '23 3,11,19 * * *'
+    # Backup runs 90m later in case a Gemini run or GitHub queue was delayed
+    - cron: '53 4,12,20 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: lotuspath-youtube-publisher
+  cancel-in-progress: false
 
 jobs:
   render-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install FFmpeg, Fonts & Python Libraries
+          cache: 'pip'
+
+      - name: Install Lightweight API Libraries for Fast Pre-Check
+        run: pip install google-api-python-client google-auth google-auth-oauthlib
+
+      - name: Fast Pre-Check (Skip FFmpeg if Nothing New to Publish)
+        id: precheck
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: python cloud_render_and_publish.py --check-only
+
+      - name: Install FFmpeg, Fonts & TTS Libraries (Only When New Video Exists)
+        if: steps.precheck.outputs.has_work == 'true' || github.event_name == 'workflow_dispatch'
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg libass9 fonts-dejavu-core fonts-liberation
-          pip install edge-tts pillow google-api-python-client google-auth google-auth-oauthlib
-      - name: Auto-Fetch Latest V22.3 Cloud Renderer From Google Drive
-        env:
-          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-        run: |
-          python - << 'EOF'
-          import os, json
-          from google.oauth2 import service_account
-          from googleapiclient.discovery import build
-          sa_info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
-          creds = service_account.Credentials.from_service_account_info(sa_info, scopes=["https://www.googleapis.com/auth/drive"])
-          drive = build("drive", "v3", credentials=creds)
-          q = "'1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl' in parents and name contains 'PERFECT_cloud_render_and_publish.py' and trashed = false"
-          files = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=1, fields="files(id, name)").execute().get("files", [])
-          if files:
-              print(f"[Bootstrap] Downloading latest engine from Drive: {files[0]['name']} ({files[0]['id']})")
-              code = drive.files().get_media(fileId=files[0]["id"]).execute().decode("utf-8")
-              with open("cloud_render_and_publish.py", "w", encoding="utf-8") as f:
-                  f.write(code)
-          EOF
-      - name: Validate Python renderer syntax
-        run: python -m py_compile cloud_render_and_publish.py
-      - name: Run V22.3 Cloud Production & YouTube Auto-Publisher
+          pip install edge-tts pillow
+
+      - name: Run V22.5 Cloud Production & YouTube Auto-Publisher
+        if: steps.precheck.outputs.has_work == 'true' || github.event_name == 'workflow_dispatch'
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
