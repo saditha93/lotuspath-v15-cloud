@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """
-Lotus Path V22.7 — Deep Calm Natural Voiceover (en-US-AndrewNeural + Warm Chest EQ)
+Lotus Path V22.8 — Auto-Fetch Latest Renderer From Google Drive + Multi-Batch Catch-Up Queue (Up to 3 Long + 3 Short Per Run)
++ Deep Calm Natural Voiceover (en-US-AndrewNeural + Warm Chest EQ)
 + 8 Varied Cinema Camera Animations & 6 Varied Scene Transitions
 + 100% True 1.0x Normal Speed for Shorts (Zero atempo/setpts Speed-Up)
 + Public-Only YouTube Channel Inventory Check + GitHub Credit-Saver Pre-Check (--check-only)
 + Shorts Thumbnail Processing-Wait + 9:16 Primary API Thumbnail + 1.2s Poster Fix
-+ Softer Natural Cinema Background Soundscape + Universal Manifest Schema Compatibility
 """
 
 import os
 import io
 import re
 import sys
+import glob
 import json
 import time
 import wave
@@ -29,10 +30,17 @@ from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
+RENDERER_VERSION = "22.8"
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v22_7"
+WORK_DIR = "/tmp/lotuspath_v22_8"
 os.makedirs(WORK_DIR, exist_ok=True)
+
+# Catch-up limits: if GitHub Actions only triggers once a day while all 3 8-hour schedules ran,
+# publish up to 3 Long + 3 Short videos (all 3 batches) in a single run!
+MAX_LONG_PER_RUN = int(os.environ.get("MAX_LONG_PER_RUN", "3"))
+MAX_SHORT_PER_RUN = int(os.environ.get("MAX_SHORT_PER_RUN", "3"))
+MANIFEST_LOOKBACK_LIMIT = int(os.environ.get("MANIFEST_LOOKBACK_LIMIT", "8"))
 
 CANONICAL_TOPIC_SLUGS = [
     "akkosa", "bahiya", "sallatha", "sona", "madhupindika", "magandiya",
@@ -41,8 +49,74 @@ CANONICAL_TOPIC_SLUGS = [
     "patacara", "sigalovada", "karaniya", "mangala", "ratana", "kalama",
     "vyagghapajja", "parabhava", "vasala", "samannaphala", "mahaparinibbana",
     "satipatthana", "anapanasati", "dhammacakkappavattana", "anattalakkhana",
-    "dvedhavitakka", "vitakkasanthana",
+    "dvedhavitakka", "vitakkasanthana", "sedaka", "kodhana",
 ]
+
+
+def get_drive_client_only():
+    sa_info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+    drive_creds = service_account.Credentials.from_service_account_info(
+        sa_info, scopes=["https://www.googleapis.com/auth/drive"]
+    )
+    return build("drive", "v3", credentials=drive_creds)
+
+
+def bootstrap_latest_renderer_from_drive():
+    """
+    Automatically checks V8_INFINITE_REACH_VIRAL_HUB in Google Drive for the newest
+    *_PERFECT_cloud_render_and_publish.py script and executes it so future audio,
+    animation, or publishing upgrades in Drive take effect automatically without
+    needing manual GitHub commits.
+    """
+    if os.environ.get("LOTUSPATH_DRIVE_BOOTSTRAPPED") == "1":
+        return
+
+    try:
+        drive = get_drive_client_only()
+        q = (
+            f"'{VIRAL_HUB_FOLDER_ID}' in parents "
+            f"and name contains 'PERFECT_cloud_render_and_publish.py' "
+            f"and trashed = false"
+        )
+        files = drive.files().list(
+            q=q, orderBy="modifiedTime desc", pageSize=1, fields="files(id, name, modifiedTime)"
+        ).execute().get("files", [])
+        if not files:
+            return
+
+        latest = files[0]
+        raw_bytes = drive.files().get_media(fileId=latest["id"]).execute()
+        code_text = raw_bytes.decode("utf-8", errors="replace")
+        if "def main(" not in code_text or "GOOGLE_SERVICE_ACCOUNT_JSON" not in code_text:
+            return
+
+        latest_path = "/tmp/latest_drive_cloud_render_and_publish.py"
+        with open(latest_path, "w", encoding="utf-8") as f:
+            f.write(code_text)
+
+        try:
+            with open(os.path.abspath(__file__), "r", encoding="utf-8") as cur_f:
+                cur_text = cur_f.read()
+        except Exception:
+            cur_text = ""
+
+        if cur_text.strip() != code_text.strip():
+            print(
+                f"[Drive Auto-Update] Found newer renderer in Drive: {latest['name']} "
+                f"(ID: {latest['id']}, modified: {latest.get('modifiedTime')}). Launching latest version...",
+                flush=True
+            )
+            env = dict(os.environ)
+            env["LOTUSPATH_DRIVE_BOOTSTRAPPED"] = "1"
+            res = subprocess.run([sys.executable, latest_path] + sys.argv[1:], env=env)
+            sys.exit(res.returncode)
+        else:
+            print(
+                f"[Drive Auto-Update] Already running newest Drive renderer: {latest['name']} (v{RENDERER_VERSION}).",
+                flush=True
+            )
+    except Exception as be:
+        print(f"[Drive Auto-Update Note] Continuing with local script ({be})", flush=True)
 
 
 def get_clients():
@@ -158,7 +232,11 @@ def extract_manifest_items(data):
 
 def check_has_unpublished_work(drive, existing_titles, existing_sutta_codes, existing_topic_slugs):
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
-    manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=3, fields="files(id, name)").execute().get("files", [])
+    manifests = drive.files().list(
+        q=q, orderBy="modifiedTime desc", pageSize=MANIFEST_LOOKBACK_LIMIT, fields="files(id, name)"
+    ).execute().get("files", [])
+    unpublished_count = 0
+    seen_codes = set()
     for mf in manifests:
         data = json.loads(drive.files().get_media(fileId=mf["id"]).execute().decode("utf-8"))
         for item in extract_manifest_items(data):
@@ -170,11 +248,31 @@ def check_has_unpublished_work(drive, existing_titles, existing_sutta_codes, exi
             if item.get("topic_slug"):
                 item_slugs.add(item["topic_slug"].lower().strip())
             overlapping_slugs = item_slugs.intersection(existing_topic_slugs)
-            if title and title not in existing_titles and not (sutta_code and sutta_code in existing_sutta_codes) and not overlapping_slugs:
-                print(f"[Pre-Check] Found unpublished video queued in {mf['name']}: {title}", flush=True)
-                return True
+            dedup_key = sutta_code or title
+            if (
+                title
+                and dedup_key not in seen_codes
+                and title not in existing_titles
+                and not (sutta_code and sutta_code in existing_sutta_codes)
+                and not overlapping_slugs
+            ):
+                seen_codes.add(dedup_key)
+                unpublished_count += 1
+                print(f"[Pre-Check] Unpublished video #{unpublished_count} queued in {mf['name']}: {title} ({sutta_code})", flush=True)
+    if unpublished_count > 0:
+        print(f"[Pre-Check] Total unpublished videos queued across recent manifests: {unpublished_count}", flush=True)
+        return True
     print("[Pre-Check] All videos in newest manifests are already public on YouTube. Skipping FFmpeg install to save GitHub credits!", flush=True)
     return False
+
+
+def cleanup_temp_job_files(job_name):
+    for pattern in [f"{job_name}_*", f"{job_name}.ass"]:
+        for p in glob.glob(os.path.join(WORK_DIR, pattern)):
+            try:
+                os.remove(p)
+            except Exception:
+                pass
 
 
 def load_bold_font(size_px):
@@ -353,8 +451,8 @@ def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical, prefix="scene"
 
 def render_single_camera_shot(img_path, out_mp4, shot_dur, mode_idx, w, h, sw, sh, shot_style="wide"):
     """
-    V22.7: 8 Varied Cinema Camera Animations + subtle vignette framing so every scene
-    feels alive, smooth, and visually distinct rather than repeating one zoom effect.
+    V22.8: 8 Varied Cinema Camera Animations + subtle vignette framing so every scene
+    feels alive, smooth, and visually distinct.
     """
     frames = max(20, int(shot_dur * 30))
     if shot_style == "close":
@@ -368,42 +466,34 @@ def render_single_camera_shot(img_path, out_mp4, shot_dur, mode_idx, w, h, sw, s
     else:
         mode = mode_idx % 8
         if mode == 0:
-            # 1. Gentle push-in with subtle horizontal float
             z = f"1.04+0.12*(on/{frames})"
             x = f"iw/2-(iw/zoom/2)+sin(on/26)*14"
             y = f"ih/2-(ih/zoom/2)"
         elif mode == 1:
-            # 2. Smooth pan left-to-right
             z = "1.12"
             x = f"(iw-iw/zoom)*(on/{frames})"
             y = f"ih/2-(ih/zoom/2)+cos(on/28)*10"
         elif mode == 2:
-            # 3. Pull-out reveal (1.16 -> 1.04)
             z = f"1.16-0.12*(on/{frames})"
             x = f"iw/2-(iw/zoom/2)"
             y = f"ih/2-(ih/zoom/2)+sin(on/24)*10"
         elif mode == 3:
-            # 4. Diagonal drift up-right
             z = f"1.10+0.06*(on/{frames})"
             x = f"(iw-iw/zoom)*(0.2+0.6*(on/{frames}))"
             y = f"(ih-ih/zoom)*(0.75-0.5*(on/{frames}))"
         elif mode == 4:
-            # 5. Smooth pan right-to-left
             z = "1.12"
             x = f"(iw-iw/zoom)*(1-on/{frames})"
             y = f"ih/2-(ih/zoom/2)+sin(on/28)*10"
         elif mode == 5:
-            # 6. Diagonal drift down-left
             z = f"1.15-0.07*(on/{frames})"
             x = f"(iw-iw/zoom)*(0.8-0.6*(on/{frames}))"
             y = f"(ih-ih/zoom)*(0.25+0.5*(on/{frames}))"
         elif mode == 6:
-            # 7. Meditative breathing focus (gentle sine zoom pulse)
             z = f"1.08+0.05*sin(3.14159*(on/{frames}))"
             x = f"iw/2-(iw/zoom/2)+cos(on/30)*10"
             y = f"ih/2-(ih/zoom/2)+sin(on/30)*10"
         else:
-            # 8. Subtle vertical tilt / portrait arc
             z = f"1.11+0.04*(on/{frames})"
             x = f"iw/2-(iw/zoom/2)+sin(3.14159*(on/{frames}))*24"
             y = f"(ih-ih/zoom)*(0.7-0.4*(on/{frames}))"
@@ -423,10 +513,6 @@ def render_single_camera_shot(img_path, out_mp4, shot_dur, mode_idx, w, h, sw, s
 
 
 def render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh):
-    """
-    V22.7: Calm, natural camera pacing (target_beat = 2.20s) + 8 varied camera animations
-    + 6 varied smooth xfade transitions across scenes.
-    """
     xfade_dur = 0.40
     target_beat = 2.20
     num_beats = max(2, min(6, int(round(seg_dur / target_beat))))
@@ -547,10 +633,6 @@ async def synthesize_voice(text, out_wav, voice, rate, pitch):
 
 
 def generate_natural_cinema_soundscape(duration_sec, cut_times, buddha_cues, challenger_cues, out_wav):
-    """
-    V22.7: Softer, gentler meditative soundscape (master gain 0.42, soft 432Hz chime, gentle whoosh)
-    so the calm, deep voiceover always stays clear and soothing in the foreground.
-    """
     sr = 48000
     total = int((duration_sec + 1.5) * sr)
     w = wave.open(out_wav, "w")
@@ -811,8 +893,14 @@ def verify_audio_stream(mp4_path):
 
 
 async def main():
+    bootstrap_latest_renderer_from_drive()
+
     check_only = "--check-only" in sys.argv
-    print("=== LOTUS PATH V22.7 DEEP CALM VOICEOVER + 8 VARIED ANIMATIONS + 1.0x NORMAL SPEED ===", flush=True)
+    print(
+        f"=== LOTUS PATH V{RENDERER_VERSION} AUTO-DRIVE-SYNC + MULTI-BATCH CATCH-UP "
+        f"(UP TO {MAX_LONG_PER_RUN} LONG + {MAX_SHORT_PER_RUN} SHORT PER RUN) ===",
+        flush=True
+    )
     drive, youtube = get_clients()
     existing_titles, existing_sutta_codes, existing_topic_slugs, video_map = get_existing_channel_state(youtube)
 
@@ -825,152 +913,187 @@ async def main():
         return
 
     q = f"'{VIRAL_HUB_FOLDER_ID}' in parents and name contains 'YOUTUBE_AUTO_PUBLISH_MANIFEST' and trashed = false"
-    manifests = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=3, fields="files(id, name)").execute().get("files", [])
-    print(f"[Drive] Found newest manifests: {[m['name'] for m in manifests]}", flush=True)
+    raw_manifests = drive.files().list(
+        q=q, orderBy="modifiedTime desc", pageSize=MANIFEST_LOOKBACK_LIMIT, fields="files(id, name, modifiedTime)"
+    ).execute().get("files", [])
+    print(f"[Drive] Found recent manifests (newest first): {[m['name'] for m in raw_manifests]}", flush=True)
+
+    # First pass: collect unique unpublished items from newest manifests first (so if the same batch
+    # has V22_5, V22_6, V22_7 manifests, we pick the newest manifest version for that Sutta/video),
+    # then reverse so we publish in chronological order (Batch 1 -> Batch 2 -> Batch 3)!
+    queued_tasks = []
+    queued_sutta_codes = set()
+    queued_titles = set()
+    queued_slugs = set()
+
+    for mf in raw_manifests:
+        try:
+            data = json.loads(drive.files().get_media(fileId=mf["id"]).execute().decode("utf-8"))
+        except Exception as me:
+            print(f"[Manifest Read Note] {mf['name']}: {me}", flush=True)
+            continue
+
+        for item in extract_manifest_items(data):
+            fmt_str = (item.get("format") or "") + " " + (item.get("aspect_ratio") or "") + " " + (item.get("type") or "")
+            is_vert = "9:16" in fmt_str or "short" in fmt_str.lower()
+            title = sanitize_title(item.get("title", ""))
+            sutta_code = extract_sutta_code(title) or extract_sutta_code(item.get("sutta_code", ""))
+            item_slugs = extract_topic_slugs(title)
+            if item.get("canonical_story_slug"):
+                item_slugs.add(item["canonical_story_slug"].lower().strip())
+            if item.get("topic_slug"):
+                item_slugs.add(item["topic_slug"].lower().strip())
+
+            overlapping_live = item_slugs.intersection(existing_topic_slugs)
+            if not title or title in existing_titles or (sutta_code and sutta_code in existing_sutta_codes) or overlapping_live:
+                print(
+                    f"[Skip Duplicate — Already Public on Channel] {title} "
+                    f"(Code: {sutta_code}, Overlapping Topic Slugs: {sorted(overlapping_live)}) [from {mf['name']}]",
+                    flush=True
+                )
+                continue
+
+            if title in queued_titles or (sutta_code and sutta_code in queued_sutta_codes) or item_slugs.intersection(queued_slugs):
+                continue
+
+            queued_titles.add(title)
+            if sutta_code:
+                queued_sutta_codes.add(sutta_code)
+            queued_slugs.update(item_slugs)
+            queued_tasks.append((mf["name"], data, item, is_vert, title, sutta_code, item_slugs))
+
+    # Reverse so older unpublished scheduled batches publish first, followed by the newest batch
+    queued_tasks.reverse()
+    print(f"[Queue] Found {len(queued_tasks)} unique unpublished video(s) ready to render and publish in this run.", flush=True)
+
     published_videos = []
     published_long_count = 0
     published_short_count = 0
 
-    for mf in manifests:
-        if published_long_count >= 1 and published_short_count >= 1:
-            break
-        print(f"[Manifest] Processing {mf['name']}...", flush=True)
-        data = json.loads(drive.files().get_media(fileId=mf["id"]).execute().decode("utf-8"))
+    for task_idx, (mf_name, data, item, is_vert, title, sutta_code, item_slugs) in enumerate(queued_tasks, start=1):
+        try:
+            if is_vert and published_short_count >= MAX_SHORT_PER_RUN:
+                print(f"[Cap Reached] Already published {published_short_count} Shorts in this run; deferring {title}.", flush=True)
+                continue
+            if not is_vert and published_long_count >= MAX_LONG_PER_RUN:
+                print(f"[Cap Reached] Already published {published_long_count} Long videos in this run; deferring {title}.", flush=True)
+                continue
 
-        for item in extract_manifest_items(data):
-            try:
-                fmt_str = (item.get("format") or "") + " " + (item.get("aspect_ratio") or "") + " " + (item.get("type") or "")
-                is_vert = "9:16" in fmt_str or "short" in fmt_str.lower()
-                if is_vert and published_short_count >= 1:
-                    continue
-                if not is_vert and published_long_count >= 1:
-                    continue
+            segs = (
+                item.get("multi_voice_script_and_rapid_cuts")
+                or item.get("multi_voice_segments")
+                or item.get("scenes")
+                or []
+            )
+            if not segs:
+                print(f"[Skip] No script segments for {title} in {mf_name}", flush=True)
+                continue
 
-                title = sanitize_title(item.get("title", ""))
-                sutta_code = extract_sutta_code(title) or extract_sutta_code(item.get("sutta_code", ""))
-                item_slugs = extract_topic_slugs(title)
-                if item.get("canonical_story_slug"):
-                    item_slugs.add(item["canonical_story_slug"].lower().strip())
-                if item.get("topic_slug"):
-                    item_slugs.add(item["topic_slug"].lower().strip())
-                overlapping_slugs = item_slugs.intersection(existing_topic_slugs)
+            doc_ids_list = (
+                item.get("doc_ids")
+                or item.get("visual_doc_ids")
+                or ([item["doc_id"]] if item.get("doc_id") else (data.get("short_doc_ids") if is_vert else data.get("long_doc_ids")))
+            )
+            pool = extract_images_from_doc_ids(drive, doc_ids_list, is_vert, prefix=f"t{task_idx}_scene")
+            if not pool:
+                print(f"[Error] Empty image pool for {title} in {mf_name}", flush=True)
+                continue
 
-                if not title or title in existing_titles or (sutta_code and sutta_code in existing_sutta_codes) or overlapping_slugs:
-                    print(
-                        f"[Skip Duplicate — Already Public on Channel] {title} "
-                        f"(Code: {sutta_code}, Overlapping Topic Slugs: {sorted(overlapping_slugs)})",
-                        flush=True
-                    )
-                    continue
+            clip_doc_ids = item.get("video_clip_doc_ids") or []
+            clip_frames_pool = extract_images_from_doc_ids(drive, clip_doc_ids, is_vert, prefix=f"t{task_idx}_videoclip") if clip_doc_ids else []
 
-                segs = (
-                    item.get("multi_voice_script_and_rapid_cuts")
-                    or item.get("multi_voice_segments")
-                    or item.get("scenes")
-                    or []
+            base_slot = item.get("slot") or item.get("id") or item.get("video_id_slug") or ("short_video" if is_vert else "long_video")
+            slot_name = f"{base_slot}_{task_idx}"
+            thumb_src = pool[0]
+            hook_lines = item.get("thumbnail_text_lines") or (["STOP HELPING", "YOUR ENEMY"] if is_vert else ["GUARD YOUR", "OWN BALANCE"])
+            render_overlay = item.get("render_ctr_text_overlay", True)
+            mk_indices = item.get("multi_keyframe_scene_indices")
+
+            if is_vert:
+                thumb_vert_jpg = os.path.join(WORK_DIR, f"{slot_name}_most_ctr_vert_9x16.jpg")
+                thumb_api_16x9_jpg = os.path.join(WORK_DIR, f"{slot_name}_most_ctr_api_16x9.jpg")
+                build_most_ctr_premium_thumbnail(
+                    thumb_src, thumb_vert_jpg, hook_lines=hook_lines, render_text_overlay=render_overlay, is_vertical=True
                 )
-                if not segs:
-                    print(f"[Skip] No script segments for {title}", flush=True)
-                    continue
-
-                doc_ids_list = (
-                    item.get("doc_ids")
-                    or item.get("visual_doc_ids")
-                    or ([item["doc_id"]] if item.get("doc_id") else (data.get("short_doc_ids") if is_vert else data.get("long_doc_ids")))
+                build_most_ctr_premium_thumbnail(
+                    thumb_src, thumb_api_16x9_jpg, hook_lines=hook_lines, render_text_overlay=render_overlay, is_vertical=False
                 )
-                pool = extract_images_from_doc_ids(drive, doc_ids_list, is_vert, prefix="scene")
-                if not pool:
-                    print(f"[Error] Empty image pool for {title}", flush=True)
-                    continue
-
-                clip_doc_ids = item.get("video_clip_doc_ids") or []
-                clip_frames_pool = extract_images_from_doc_ids(drive, clip_doc_ids, is_vert, prefix="videoclip") if clip_doc_ids else []
-
-                slot_name = item.get("slot") or item.get("id") or item.get("video_id_slug") or ("short_video" if is_vert else "long_video")
-                thumb_src = pool[0]
-                hook_lines = item.get("thumbnail_text_lines") or (["WHO DO YOU", "LOVE MOST?"] if is_vert else ["KNOCK IT", "RIGHT OUT"])
-                render_overlay = item.get("render_ctr_text_overlay", True)
-                mk_indices = item.get("multi_keyframe_scene_indices")
-
-                if is_vert:
-                    thumb_vert_jpg = os.path.join(WORK_DIR, f"{slot_name}_most_ctr_vert_9x16.jpg")
-                    thumb_api_16x9_jpg = os.path.join(WORK_DIR, f"{slot_name}_most_ctr_api_16x9.jpg")
-                    build_most_ctr_premium_thumbnail(
-                        thumb_src, thumb_vert_jpg, hook_lines=hook_lines, render_text_overlay=render_overlay, is_vertical=True
-                    )
-                    build_most_ctr_premium_thumbnail(
-                        thumb_src, thumb_api_16x9_jpg, hook_lines=hook_lines, render_text_overlay=render_overlay, is_vertical=False
-                    )
-                    cover_for_video = thumb_vert_jpg
-                    primary_api_thumb = thumb_vert_jpg
-                    fallback_api_thumb = thumb_api_16x9_jpg
-                else:
-                    thumb_16x9_jpg = os.path.join(WORK_DIR, f"{slot_name}_most_ctr_16x9.jpg")
-                    build_most_ctr_premium_thumbnail(
-                        thumb_src, thumb_16x9_jpg, hook_lines=hook_lines, render_text_overlay=render_overlay, is_vertical=False
-                    )
-                    cover_for_video = None
-                    primary_api_thumb = thumb_16x9_jpg
-                    fallback_api_thumb = None
-
-                out_mp4 = os.path.join(WORK_DIR, f"{slot_name}.mp4")
-                print(f"[Rendering V22.7] {title} ({'9:16 Short (1.0x Normal Speed)' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
-                await render_item(
-                    slot_name, segs, pool, clip_frames_pool, out_mp4, is_vert,
-                    cover_jpg_path=cover_for_video, hook_lines=hook_lines, multi_keyframe_indices=mk_indices
+                cover_for_video = thumb_vert_jpg
+                primary_api_thumb = thumb_vert_jpg
+                fallback_api_thumb = thumb_api_16x9_jpg
+            else:
+                thumb_16x9_jpg = os.path.join(WORK_DIR, f"{slot_name}_most_ctr_16x9.jpg")
+                build_most_ctr_premium_thumbnail(
+                    thumb_src, thumb_16x9_jpg, hook_lines=hook_lines, render_text_overlay=render_overlay, is_vertical=False
                 )
-                verify_audio_stream(out_mp4)
-                print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
+                cover_for_video = None
+                primary_api_thumb = thumb_16x9_jpg
+                fallback_api_thumb = None
 
-                clean_tags = [t.replace("<", "").replace(">", "").strip() for t in item.get("tags", []) if t.strip()]
-                body = {
-                    "snippet": {
-                        "title": title,
-                        "description": sanitize_description(item.get("description", "")),
-                        "tags": clean_tags,
-                        "categoryId": "27",
-                        "defaultLanguage": "en",
-                        "defaultAudioLanguage": "en"
-                    },
-                    "status": {
-                        "privacyStatus": "public",
-                        "selfDeclaredMadeForKids": False,
-                        "containsSyntheticMedia": True
-                    }
-                }
-                req = youtube.videos().insert(
-                    part="snippet,status",
-                    body=body,
-                    media_body=MediaFileUpload(out_mp4, chunksize=4*1024*1024, resumable=True)
-                )
-                resp = None
-                while resp is None:
-                    _, resp = req.next_chunk()
-                vid_id = resp["id"]
-                print(f"[PUBLISHED LIVE] {title} -> https://youtu.be/{vid_id}", flush=True)
+            out_mp4 = os.path.join(WORK_DIR, f"{slot_name}.mp4")
+            print(
+                f"[Rendering {task_idx}/{len(queued_tasks)} from {mf_name}] {title} "
+                f"({'9:16 Short (1.0x Normal Speed)' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...",
+                flush=True
+            )
+            await render_item(
+                slot_name, segs, pool, clip_frames_pool, out_mp4, is_vert,
+                cover_jpg_path=cover_for_video, hook_lines=hook_lines, multi_keyframe_indices=mk_indices
+            )
+            verify_audio_stream(out_mp4)
+            print(f"[Rendered OK] {out_mp4} ({os.path.getsize(out_mp4):,} bytes)", flush=True)
 
-                upload_thumbnail_with_retry(
-                    youtube, vid_id, primary_api_thumb,
-                    fallback_jpg_path=fallback_api_thumb, is_vertical=is_vert
-                )
-
-                if not is_vert:
-                    published_long_count += 1
-                else:
-                    published_short_count += 1
-
-                existing_titles.add(title)
-                if sutta_code:
-                    existing_sutta_codes.add(sutta_code)
-                existing_topic_slugs.update(item_slugs)
-                published_videos.append({
-                    "slot": slot_name,
+            clean_tags = [t.replace("<", "").replace(">", "").strip() for t in item.get("tags", []) if t.strip()]
+            body = {
+                "snippet": {
                     "title": title,
-                    "video_id": vid_id,
-                    "url": f"https://youtu.be/{vid_id}"
-                })
-            except Exception as ve:
-                print(f"[Video Item Error] {item.get('title')}: {ve}", flush=True)
+                    "description": sanitize_description(item.get("description", "")),
+                    "tags": clean_tags,
+                    "categoryId": "27",
+                    "defaultLanguage": "en",
+                    "defaultAudioLanguage": "en"
+                },
+                "status": {
+                    "privacyStatus": "public",
+                    "selfDeclaredMadeForKids": False,
+                    "containsSyntheticMedia": True
+                }
+            }
+            req = youtube.videos().insert(
+                part="snippet,status",
+                body=body,
+                media_body=MediaFileUpload(out_mp4, chunksize=4*1024*1024, resumable=True)
+            )
+            resp = None
+            while resp is None:
+                _, resp = req.next_chunk()
+            vid_id = resp["id"]
+            print(f"[PUBLISHED LIVE] {title} -> https://youtu.be/{vid_id}", flush=True)
+
+            upload_thumbnail_with_retry(
+                youtube, vid_id, primary_api_thumb,
+                fallback_jpg_path=fallback_api_thumb, is_vertical=is_vert
+            )
+
+            if not is_vert:
+                published_long_count += 1
+            else:
+                published_short_count += 1
+
+            existing_titles.add(title)
+            if sutta_code:
+                existing_sutta_codes.add(sutta_code)
+            existing_topic_slugs.update(item_slugs)
+            published_videos.append({
+                "slot": slot_name,
+                "manifest": mf_name,
+                "title": title,
+                "video_id": vid_id,
+                "url": f"https://youtu.be/{vid_id}"
+            })
+            cleanup_temp_job_files(slot_name)
+        except Exception as ve:
+            print(f"[Video Item Error] {item.get('title')} ({mf_name}): {ve}", flush=True)
 
     if published_videos:
         print(f"[Done] Successfully published {len(published_videos)} video(s): {[v['url'] for v in published_videos]}", flush=True)
