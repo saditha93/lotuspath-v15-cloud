@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-Lotus Path V22.6 — 100% True 1.0x Normal Speed for Shorts (Zero atempo/setpts Speed-Up + Calm -4% Natural Voice)
+Lotus Path V22.7 — Deep Calm Natural Voiceover (en-US-AndrewNeural + Warm Chest EQ)
++ 8 Varied Cinema Camera Animations & 6 Varied Scene Transitions
++ 100% True 1.0x Normal Speed for Shorts (Zero atempo/setpts Speed-Up)
 + Public-Only YouTube Channel Inventory Check + GitHub Credit-Saver Pre-Check (--check-only)
 + Shorts Thumbnail Processing-Wait + 9:16 Primary API Thumbnail + 1.2s Poster Fix
-+ Enhanced Natural Cinema Background Sound + Universal Manifest Schema Compatibility
++ Softer Natural Cinema Background Soundscape + Universal Manifest Schema Compatibility
 """
 
 import os
@@ -29,7 +31,7 @@ from googleapiclient.http import MediaFileUpload
 
 VIRAL_HUB_FOLDER_ID = "1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl"
 CHANNEL_ID = "UCiZOZiTl3tu-06mzgTBpDsw"
-WORK_DIR = "/tmp/lotuspath_v22_6"
+WORK_DIR = "/tmp/lotuspath_v22_7"
 os.makedirs(WORK_DIR, exist_ok=True)
 
 CANONICAL_TOPIC_SLUGS = [
@@ -350,38 +352,67 @@ def extract_images_from_doc_ids(drive, doc_ids_list, is_vertical, prefix="scene"
 
 
 def render_single_camera_shot(img_path, out_mp4, shot_dur, mode_idx, w, h, sw, sh, shot_style="wide"):
+    """
+    V22.7: 8 Varied Cinema Camera Animations + subtle vignette framing so every scene
+    feels alive, smooth, and visually distinct rather than repeating one zoom effect.
+    """
     frames = max(20, int(shot_dur * 30))
     if shot_style == "close":
-        z = f"1.18+0.10*(on/{frames})"
-        x = f"iw/2-(iw/zoom/2)+cos(on/20)*20"
-        y = f"ih/2.25-(ih/zoom/2)+sin(on/24)*12"
+        z = f"1.16+0.10*(on/{frames})"
+        x = f"iw/2-(iw/zoom/2)+cos(on/22)*18"
+        y = f"ih/2.25-(ih/zoom/2)+sin(on/26)*10"
     elif shot_style == "action_sweep":
-        z = f"1.12+0.06*sin(on/18)"
+        z = f"1.11+0.05*sin(on/20)"
         x = f"(iw-iw/zoom)*(on/{frames})"
-        y = f"ih/2-(ih/zoom/2)+sin(on/18)*14"
+        y = f"ih/2-(ih/zoom/2)+sin(on/20)*12"
     else:
-        mode = mode_idx % 4
+        mode = mode_idx % 8
         if mode == 0:
+            # 1. Gentle push-in with subtle horizontal float
             z = f"1.04+0.12*(on/{frames})"
-            x = f"iw/2-(iw/zoom/2)+sin(on/26)*16"
+            x = f"iw/2-(iw/zoom/2)+sin(on/26)*14"
             y = f"ih/2-(ih/zoom/2)"
         elif mode == 1:
+            # 2. Smooth pan left-to-right
             z = "1.12"
             x = f"(iw-iw/zoom)*(on/{frames})"
             y = f"ih/2-(ih/zoom/2)+cos(on/28)*10"
         elif mode == 2:
+            # 3. Pull-out reveal (1.16 -> 1.04)
             z = f"1.16-0.12*(on/{frames})"
             x = f"iw/2-(iw/zoom/2)"
-            y = f"ih/2-(ih/zoom/2)+sin(on/24)*12"
-        else:
-            z = f"1.08+0.10*(on/{frames})"
+            y = f"ih/2-(ih/zoom/2)+sin(on/24)*10"
+        elif mode == 3:
+            # 4. Diagonal drift up-right
+            z = f"1.10+0.06*(on/{frames})"
+            x = f"(iw-iw/zoom)*(0.2+0.6*(on/{frames}))"
+            y = f"(ih-ih/zoom)*(0.75-0.5*(on/{frames}))"
+        elif mode == 4:
+            # 5. Smooth pan right-to-left
+            z = "1.12"
             x = f"(iw-iw/zoom)*(1-on/{frames})"
-            y = f"ih/2-(ih/zoom/2)"
+            y = f"ih/2-(ih/zoom/2)+sin(on/28)*10"
+        elif mode == 5:
+            # 6. Diagonal drift down-left
+            z = f"1.15-0.07*(on/{frames})"
+            x = f"(iw-iw/zoom)*(0.8-0.6*(on/{frames}))"
+            y = f"(ih-ih/zoom)*(0.25+0.5*(on/{frames}))"
+        elif mode == 6:
+            # 7. Meditative breathing focus (gentle sine zoom pulse)
+            z = f"1.08+0.05*sin(3.14159*(on/{frames}))"
+            x = f"iw/2-(iw/zoom/2)+cos(on/30)*10"
+            y = f"ih/2-(ih/zoom/2)+sin(on/30)*10"
+        else:
+            # 8. Subtle vertical tilt / portrait arc
+            z = f"1.11+0.04*(on/{frames})"
+            x = f"iw/2-(iw/zoom/2)+sin(3.14159*(on/{frames}))*24"
+            y = f"(ih-ih/zoom)*(0.7-0.4*(on/{frames}))"
 
     vf = (
         f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
         f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps=30,"
         f"eq=saturation=1.10:contrast=1.05,"
+        f"vignette=PI/5.5,"
         f"format=yuv420p"
     )
     subprocess.run([
@@ -393,36 +424,43 @@ def render_single_camera_shot(img_path, out_mp4, shot_dur, mode_idx, w, h, sw, s
 
 def render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh):
     """
-    V22.6: Calm, natural camera pacing for BOTH Long and Short videos (target_beat = 2.20s)
-    so Short visuals never look rushed or frantic.
+    V22.7: Calm, natural camera pacing (target_beat = 2.20s) + 8 varied camera animations
+    + 6 varied smooth xfade transitions across scenes.
     """
-    xfade_dur = 0.38
+    xfade_dur = 0.40
     target_beat = 2.20
     num_beats = max(2, min(6, int(round(seg_dur / target_beat))))
     beat_dur = round((seg_dur + (num_beats - 1) * xfade_dur) / num_beats, 3)
 
-    styles = ["wide", "action_sweep", "close", "action_sweep"]
+    styles = ["wide", "action_sweep", "wide", "close", "wide", "action_sweep"]
     beat_files = []
     for b_i in range(num_beats):
         f_path = frame_paths[b_i % len(frame_paths)]
-        st = styles[b_i % len(styles)]
+        st = styles[(scene_idx + b_i) % len(styles)]
         b_mp4 = f"{out_mp4}_beat_{b_i}.mp4"
-        render_single_camera_shot(f_path, b_mp4, beat_dur, scene_idx + b_i, w, h, sw, sh, shot_style=st)
+        render_single_camera_shot(f_path, b_mp4, beat_dur, scene_idx * 3 + b_i, w, h, sw, sh, shot_style=st)
         beat_files.append(b_mp4)
 
     curr_v = beat_files[0]
     curr_len = beat_dur
-    transitions = ["fade", "smoothleft", "fade", "smoothright"]
+    transitions = ["dissolve", "smoothleft", "fade", "smoothup", "smoothright", "smoothdown"]
     for b_i in range(1, len(beat_files)):
         next_v = beat_files[b_i]
         merged_v = f"{out_mp4}_xf_{b_i}.mp4"
         offset = max(0.25, round(curr_len - xfade_dur, 3))
         tr = transitions[(scene_idx + b_i) % len(transitions)]
-        subprocess.run([
-            "ffmpeg", "-y", "-i", curr_v, "-i", next_v,
-            "-filter_complex", f"[0:v][1:v]xfade=transition={tr}:duration={xfade_dur}:offset={offset},format=yuv420p[v]",
-            "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", merged_v
-        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            subprocess.run([
+                "ffmpeg", "-y", "-i", curr_v, "-i", next_v,
+                "-filter_complex", f"[0:v][1:v]xfade=transition={tr}:duration={xfade_dur}:offset={offset},format=yuv420p[v]",
+                "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", merged_v
+            ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            subprocess.run([
+                "ffmpeg", "-y", "-i", curr_v, "-i", next_v,
+                "-filter_complex", f"[0:v][1:v]xfade=transition=fade:duration={xfade_dur}:offset={offset},format=yuv420p[v]",
+                "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", merged_v
+            ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         curr_v = merged_v
         curr_len = offset + beat_dur
 
@@ -437,8 +475,8 @@ def render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w,
 def render_living_flow_scene_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh, clip_mode=None, is_vertical=False):
     render_pure_natural_cinema_clip(frame_paths, out_mp4, seg_dur, scene_idx, w, h, sw, sh)
     if len(frame_paths) >= 3:
-        return "3-Keyframe AI Generated Short Video Clip (.mp4) [1.0x_normal_cinema_speed]"
-    return "Multi-Angle Pure Natural Cinema Clip (.mp4) [1.0x_normal_cinema_speed]"
+        return "3-Keyframe Varied Cinema Clip (.mp4) [1.0x_normal_speed]"
+    return "Multi-Angle Varied Cinema Clip (.mp4) [1.0x_normal_speed]"
 
 
 async def synthesize_voice(text, out_wav, voice, rate, pitch):
@@ -455,9 +493,9 @@ async def synthesize_voice(text, out_wav, voice, rate, pitch):
     attempts = [
         (voice, kwargs_attempt1, 0.2),
         (voice, {}, 1.0),
-        ("en-US-ChristopherNeural", {"rate": "-4%"}, 1.5),
-        ("en-GB-RyanNeural", {"rate": "-4%"}, 2.0),
-        ("en-US-AriaNeural", {"rate": "-4%"}, 2.5),
+        ("en-US-AndrewNeural", {"rate": "-5%", "pitch": "-3Hz"}, 1.5),
+        ("en-US-ChristopherNeural", {"rate": "-5%"}, 2.0),
+        ("en-GB-RyanNeural", {"rate": "-5%"}, 2.5),
         ("en-US-JennyNeural", {"rate": "-4%"}, 3.0),
     ]
 
@@ -474,16 +512,33 @@ async def synthesize_voice(text, out_wav, voice, rate, pitch):
                 break
         except Exception as e:
             last_err = e
-            print(f" [TTS Retry {att_idx}/6] ({cand_voice} {cand_kwargs}): {e}", flush=True)
+            print(f"  [TTS Retry {att_idx}/6] ({cand_voice} {cand_kwargs}): {e}", flush=True)
 
     if not (os.path.exists(mp3) and os.path.getsize(mp3) > 512):
         raise RuntimeError(f"TTS failed after 6 attempts for '{clean_text[:40]}...': {last_err}")
 
-    subprocess.run([
-        "ffmpeg", "-y", "-i", mp3,
-        "-af", "acompressor=threshold=-18dB:ratio=3:attack=5:release=50,loudnorm=I=-14:TP=-1.5:LRA=11",
-        "-ar", "48000", "-ac", "2", out_wav
-    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    warm_eq_af = (
+        "highpass=f=75,"
+        "equalizer=f=180:width_type=o:width=1.2:g=2.5,"
+        "equalizer=f=3200:width_type=o:width=1.5:g=-1.5,"
+        "acompressor=threshold=-20dB:ratio=2.5:attack=10:release=80,"
+        "loudnorm=I=-15:TP=-1.5:LRA=9"
+    )
+    fallback_af = "acompressor=threshold=-18dB:ratio=3:attack=5:release=50,loudnorm=I=-14:TP=-1.5:LRA=11"
+
+    try:
+        subprocess.run([
+            "ffmpeg", "-y", "-i", mp3,
+            "-af", warm_eq_af,
+            "-ar", "48000", "-ac", "2", out_wav
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        subprocess.run([
+            "ffmpeg", "-y", "-i", mp3,
+            "-af", fallback_af,
+            "-ar", "48000", "-ac", "2", out_wav
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     dur = subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", out_wav
@@ -492,6 +547,10 @@ async def synthesize_voice(text, out_wav, voice, rate, pitch):
 
 
 def generate_natural_cinema_soundscape(duration_sec, cut_times, buddha_cues, challenger_cues, out_wav):
+    """
+    V22.7: Softer, gentler meditative soundscape (master gain 0.42, soft 432Hz chime, gentle whoosh)
+    so the calm, deep voiceover always stays clear and soothing in the foreground.
+    """
     sr = 48000
     total = int((duration_sec + 1.5) * sr)
     w = wave.open(out_wav, "w")
@@ -508,52 +567,52 @@ def generate_natural_cinema_soundscape(duration_sec, cut_times, buddha_cues, cha
         t = i / sr
         bowl = (
             math.exp(-t * 0.68) * (
-                0.32 * math.sin(2 * math.pi * 108 * t)
-                + 0.20 * math.sin(2 * math.pi * 216 * t)
-                + 0.14 * math.sin(2 * math.pi * 324 * t)
-                + 0.22 * math.sin(2 * math.pi * 54 * t)
+                0.28 * math.sin(2 * math.pi * 108 * t)
+                + 0.16 * math.sin(2 * math.pi * 216 * t)
+                + 0.10 * math.sin(2 * math.pi * 324 * t)
+                + 0.18 * math.sin(2 * math.pi * 54 * t)
             )
             if t < 7.0 else 0.0
         )
         if t >= end_bell_t:
             dt_end = t - end_bell_t
-            bowl += math.exp(-dt_end * 0.85) * 0.24 * (
+            bowl += math.exp(-dt_end * 0.85) * 0.16 * (
                 0.55 * math.sin(2 * math.pi * 432 * dt_end)
                 + 0.45 * math.sin(2 * math.pi * 216 * dt_end)
             )
 
-        lfo = 0.76 + 0.24 * math.sin(2 * math.pi * 0.12 * t)
+        lfo = 0.78 + 0.22 * math.sin(2 * math.pi * 0.10 * t)
         drone = lfo * (
-            0.14 * math.sin(2 * math.pi * 108 * t)
-            + 0.10 * math.sin(2 * math.pi * 162 * t)
-            + 0.08 * math.sin(2 * math.pi * 216 * t)
-            + 0.05 * math.sin(2 * math.pi * 324 * t)
+            0.12 * math.sin(2 * math.pi * 108 * t)
+            + 0.08 * math.sin(2 * math.pi * 162 * t)
+            + 0.06 * math.sin(2 * math.pi * 216 * t)
+            + 0.04 * math.sin(2 * math.pi * 324 * t)
         )
 
         raw_r = random.uniform(-1.0, 1.0)
-        prev_n = 0.94 * prev_n + 0.06 * raw_r
-        prev_b = 0.985 * prev_b + 0.015 * raw_r
-        breeze = (prev_n * 0.07) + (prev_b * 0.10)
+        prev_n = 0.95 * prev_n + 0.05 * raw_r
+        prev_b = 0.988 * prev_b + 0.012 * raw_r
+        breeze = (prev_n * 0.05) + (prev_b * 0.08)
 
         cues = 0.0
         for bt in buddha_cues:
             dt = t - bt
             if 0.0 <= dt < 3.2:
-                cues += math.exp(-dt * 1.35) * 0.20 * math.sin(2 * math.pi * 528.0 * dt)
+                cues += math.exp(-dt * 1.35) * 0.16 * math.sin(2 * math.pi * 432.0 * dt)
         for ct in challenger_cues:
             dt = t - ct
             if 0.0 <= dt < 0.8:
-                cues += math.exp(-dt * 4.8) * 0.24 * math.sin(2 * math.pi * 65.0 * dt)
+                cues += math.exp(-dt * 4.8) * 0.18 * math.sin(2 * math.pi * 65.0 * dt)
 
         whoosh = 0.0
         for ct in cut_times:
             dt = t - ct
             if -0.18 <= dt <= 0.26:
-                whoosh += math.exp(-((dt / 0.11) ** 2)) * prev_n * 0.22
+                whoosh += math.exp(-((dt / 0.11) ** 2)) * prev_n * 0.12
 
         fade = min(1.0, max(0.0, ((total / sr) - t) / 1.2))
-        vl = (bowl + drone + breeze + cues + whoosh) * fade * 0.58
-        vr = (bowl * 0.96 + drone * 1.04 - breeze * 0.85 + cues + whoosh) * fade * 0.58
+        vl = (bowl + drone + breeze + cues + whoosh) * fade * 0.42
+        vr = (bowl * 0.96 + drone * 1.04 - breeze * 0.85 + cues + whoosh) * fade * 0.42
         buf.extend(struct.pack("<hh", max(-32767, min(32767, int(vl * 32767))), max(-32767, min(32767, int(vr * 32767)))))
         if len(buf) >= 65536:
             w.writeframesraw(buf)
@@ -610,8 +669,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
     cover_dur = 1.20 if (is_vertical and cover_jpg_path and os.path.exists(cover_jpg_path)) else 0.0
 
     scene_imgs = images_pool[1:] if len(images_pool) > len(script_segments) else images_pool
-    # V22.6: Natural 0.30s breathing pause between Short scenes (instead of rushed 0.14s)
-    pad_amount = 0.30 if is_vertical else 0.40
+    pad_amount = 0.32 if is_vertical else 0.42
     mk_map = {}
     if multi_keyframe_indices:
         for pair_idx, s_idx in enumerate(multi_keyframe_indices):
@@ -643,26 +701,24 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
         if not text:
             continue
         actor = seg.get("voice_actor") or seg.get("voice") or "Host"
-        # V22.6: Identical calm, unhurried narration speed for BOTH Shorts and Long videos!
-        # Uses en-US-ChristopherNeural / en-GB-RyanNeural at -4% / -5% so Short voiceover is 100% natural.
         if "Buddha" in actor or "Ryan" in actor:
             voice = "en-GB-RyanNeural"
-            rate = "-5%"
-            pitch = "-2Hz"
+            rate = "-6%"
+            pitch = "-4Hz"
             b_cues.append(curr)
         elif "Challenger" in actor or "Kali" in actor or "Guy" in actor or "Bharadvaja" in actor or "Bahiya" in actor:
             voice = "en-US-GuyNeural"
-            rate = "-3%"
-            pitch = None
+            rate = "-4%"
+            pitch = "-2Hz"
             c_cues.append(curr)
         elif "Jenny" in actor:
             voice = "en-US-JennyNeural"
             rate = "-4%"
             pitch = "-1Hz"
         else:
-            voice = "en-US-ChristopherNeural"
-            rate = "-4%"
-            pitch = "-2Hz"
+            voice = "en-US-AndrewNeural"
+            rate = "-5%"
+            pitch = "-3Hz"
 
         wav = os.path.join(WORK_DIR, f"{job_name}_{idx}.wav")
         dur = await synthesize_voice(text, wav, voice, rate, pitch)
@@ -682,7 +738,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
         clip_mode = seg.get("clip_mode") or seg.get("motion_style")
         scene_mp4 = os.path.join(WORK_DIR, f"{job_name}_generated_video_clip_{idx:02d}.mp4")
         applied_mode = render_living_flow_scene_clip(frame_paths, scene_mp4, seg_dur, idx, w, h, sw, sh, clip_mode=clip_mode, is_vertical=is_vertical)
-        print(f" [Scene {idx+1}/{len(script_segments)}] {applied_mode} -> {os.path.basename(scene_mp4)} ({len(frame_paths)} AI keyframes, {seg_dur:.1f}s)", flush=True)
+        print(f"  [Scene {idx+1}/{len(script_segments)}] {applied_mode} -> {os.path.basename(scene_mp4)} ({len(frame_paths)} AI keyframes, {seg_dur:.1f}s)", flush=True)
 
         seg_mp4s.append(scene_mp4)
         cut_times.append(curr + seg_dur)
@@ -700,9 +756,7 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", vlist, "-c", "copy", raw_v], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", alist, "-c", "copy", full_a], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # V22.6: ZERO post-render setpts/atempo speed-up!
-    # Both video and voiceover remain at 100% true 1.0x natural speed (YouTube Shorts natively supports up to 3 minutes).
-    print(f" [1.0x Natural Speed Lock] Keeping exact 1.0x video and voiceover duration ({curr:.1f}s) with zero time-stretching.", flush=True)
+    print(f"  [1.0x Natural Speed Lock] Keeping exact 1.0x video and voiceover duration ({curr:.1f}s) with zero time-stretching.", flush=True)
 
     bed_a = os.path.join(WORK_DIR, f"{job_name}_bed.wav")
     ass_p = os.path.join(WORK_DIR, f"{job_name}.ass")
@@ -712,13 +766,13 @@ async def render_item(job_name, script_segments, images_pool, clip_frames_pool, 
     duck_filter = (
         f"[0:v]ass='{ass_p}'[vout];"
         f"[1:a]asplit=2[vmain][vsc];"
-        f"[2:a]volume=0.42[bed];"
+        f"[2:a]volume=0.30[bed];"
         f"[bed][vsc]sidechaincompress=threshold=0.03:ratio=4:attack=25:release=350[ducked_bed];"
         f"[vmain][ducked_bed]amix=inputs=2:duration=first:dropout_transition=2[aout]"
     )
     fallback_filter = (
         f"[0:v]ass='{ass_p}'[vout];"
-        f"[1:a]volume=1.0[va];[2:a]volume=0.38[ba];"
+        f"[1:a]volume=1.0[va];[2:a]volume=0.28[ba];"
         f"[va][ba]amix=inputs=2:duration=first:dropout_transition=2[aout]"
     )
 
@@ -758,7 +812,7 @@ def verify_audio_stream(mp4_path):
 
 async def main():
     check_only = "--check-only" in sys.argv
-    print("=== LOTUS PATH V22.6 100% 1.0x NORMAL SHORT SPEED + ZERO ATEMPO/SETPTS + SHORTS THUMBNAIL FIX ===", flush=True)
+    print("=== LOTUS PATH V22.7 DEEP CALM VOICEOVER + 8 VARIED ANIMATIONS + 1.0x NORMAL SPEED ===", flush=True)
     drive, youtube = get_clients()
     existing_titles, existing_sutta_codes, existing_topic_slugs, video_map = get_existing_channel_state(youtube)
 
@@ -860,7 +914,7 @@ async def main():
                     fallback_api_thumb = None
 
                 out_mp4 = os.path.join(WORK_DIR, f"{slot_name}.mp4")
-                print(f"[Rendering V22.6] {title} ({'9:16 Short (1.0x Normal Speed)' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
+                print(f"[Rendering V22.7] {title} ({'9:16 Short (1.0x Normal Speed)' if is_vert else '16:9 Long'}) with {len(pool)} scenes + {len(clip_frames_pool)} AI video-clip motion frames...", flush=True)
                 await render_item(
                     slot_name, segs, pool, clip_frames_pool, out_mp4, is_vert,
                     cover_jpg_path=cover_for_video, hook_lines=hook_lines, multi_keyframe_indices=mk_indices
