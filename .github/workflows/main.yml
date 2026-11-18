@@ -1,11 +1,11 @@
-name: Lotus Path V22.5 Credit-Saver Cloud Renderer & Publisher
+name: Lotus Path V24.0 Credit-Saver Cloud Renderer & Publisher
 
 on:
   schedule:
-    # Primary runs ~50m after Gemini's 12:00 AM, 8:00 AM, and 4:00 PM IST windows (off-peak minute :23)
-    - cron: '23 3,11,19 * * *'
-    # Backup runs 90m later in case a Gemini run or GitHub queue was delayed
-    - cron: '53 4,12,20 * * *'
+    # Primary runs ~47m after Gemini's 9:00 AM and 9:00 PM IST batches (off-peak minute :17)
+    - cron: '17 4,16 * * *'
+    # Backup runs 70m later (10:57 AM & 10:57 PM IST) in case a batch or GitHub queue was delayed
+    - cron: '27 5,17 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   render-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -45,7 +45,7 @@ jobs:
           sudo apt-get install -y ffmpeg libass9 fonts-dejavu-core fonts-liberation
           pip install edge-tts pillow
 
-      - name: Run V22.5 Cloud Production & YouTube Auto-Publisher
+      - name: Run V24.0 Cloud Production & YouTube Auto-Publisher
         if: steps.precheck.outputs.has_work == 'true' || github.event_name == 'workflow_dispatch'
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
