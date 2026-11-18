@@ -1,12 +1,16 @@
-name: Lotus Path V24.1 Credit-Saver Cloud Renderer & Publisher
+name: Lotus Path V24.2 Credit-Saver Cloud Renderer & Publisher
 
 on:
   schedule:
-    # Primary runs 65m after Gemini's 5:00 AM, 11:00 AM, and 3:00 PM IST windows (6:05 AM, 12:05 PM, 4:05 PM IST)
+    # Secondary backup alongside Google Apps Script (6:05 AM, 12:05 PM, 4:05 PM IST)
     - cron: '35 0,6,10 * * *'
-    # Backup runs 45m later (6:50 AM, 12:50 PM, 4:50 PM IST) in case a run or GitHub queue was delayed
-    - cron: '20 1,7,11 * * *'
   workflow_dispatch:
+    inputs:
+      force_run:
+        description: 'Force full render even if pre-check finds no new video'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: lotuspath-youtube-publisher
@@ -39,14 +43,14 @@ jobs:
         run: python cloud_render_and_publish.py --check-only
 
       - name: Install FFmpeg, Fonts & TTS Libraries (Only When New Video Exists)
-        if: steps.precheck.outputs.has_work == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.precheck.outputs.has_work == 'true' || inputs.force_run == true
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg libass9 fonts-dejavu-core fonts-liberation
           pip install edge-tts pillow
 
-      - name: Run V24.1 Cloud Production & YouTube Auto-Publisher
-        if: steps.precheck.outputs.has_work == 'true' || github.event_name == 'workflow_dispatch'
+      - name: Run V24.2 Cloud Production & YouTube Auto-Publisher
+        if: steps.precheck.outputs.has_work == 'true' || inputs.force_run == true
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
