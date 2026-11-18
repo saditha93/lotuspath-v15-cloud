@@ -2,10 +2,10 @@ name: Lotus Path V24.0 Credit-Saver Cloud Renderer & Publisher
 
 on:
   schedule:
-    # Primary runs ~47m after Gemini's 9:00 AM and 9:00 PM IST batches (off-peak minute :17)
-    - cron: '17 4,16 * * *'
-    # Backup runs 70m later (10:57 AM & 10:57 PM IST) in case a batch or GitHub queue was delayed
-    - cron: '27 5,17 * * *'
+    # Primary runs ~47m after Gemini's 5:00 AM, 11:00 AM, and 3:00 PM IST runs (5:47 AM, 11:47 AM, 3:47 PM IST)
+    - cron: '17 0,6,10 * * *'
+    # Backup runs 60m later (6:47 AM, 12:47 PM, 4:47 PM IST) in case a run or GitHub queue was delayed
+    - cron: '17 1,7,11 * * *'
   workflow_dispatch:
 
 concurrency:
