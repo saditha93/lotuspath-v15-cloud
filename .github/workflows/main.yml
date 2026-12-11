@@ -1,59 +1,116 @@
-name: Lotus Path V24.2 Credit-Saver Cloud Renderer & Publisher
+name: Lotus Path V33.3 Auto Render & Publish
 
 on:
   schedule:
-    # Secondary backup alongside Google Apps Script (6:05 AM, 12:05 PM, 4:05 PM IST)
-    - cron: '35 0,6,10 * * *'
+    # 6:00 AM IST (00:30 UTC) — right after daily 5:00 AM IST manifest generation
+    - cron: '30 0 * * *'
+    # 6:00 PM IST (12:30 UTC) — evening upload catch-up & viewer comment reply sync
+    - cron: '30 12 * * *'
   workflow_dispatch:
     inputs:
-      force_run:
-        description: 'Force full render even if pre-check finds no new video'
+      max_short:
+        description: 'Max Shorts to render/upload in this run'
+        required: false
+        default: '3'
+        type: string
+      max_long:
+        description: 'Max Long-Form videos to render/upload in this run'
+        required: false
+        default: '1'
+        type: string
+      dry_run:
+        description: 'Dry run (render 6-scene preview only, no YouTube upload)'
         required: false
         default: false
         type: boolean
 
 concurrency:
-  group: lotuspath-youtube-publisher
+  group: lotus-path-youtube-render
   cancel-in-progress: false
 
 jobs:
   render-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
+    timeout-minutes: 330
 
-      - uses: actions/setup-python@v5
+    steps:
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Validate Python renderer syntax
-        run: python -m py_compile cloud_render_and_publish.py
-
-      - name: Install Lightweight API Libraries for Fast Pre-Check
-        run: pip install google-api-python-client google-auth google-auth-oauthlib
-
-      - name: Fast Pre-Check (Skip FFmpeg if Nothing New to Publish)
-        id: precheck
-        env:
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-        run: python cloud_render_and_publish.py --check-only
-
-      - name: Install FFmpeg, Fonts & TTS Libraries (Only When New Video Exists)
-        if: steps.precheck.outputs.has_work == 'true' || inputs.force_run == true
+      - name: Verify FFmpeg & install lightweight V33.3 dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg libass9 fonts-dejavu-core fonts-liberation
-          pip install edge-tts pillow
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          python -m pip install --upgrade pip -q
+          pip install -q \
+            google-api-python-client \
+            google-auth \
+            google-auth-oauthlib \
+            google-auth-httplib2 \
+            google-genai \
+            pillow \
+            numpy \
+            opencv-python-headless
 
-      - name: Run V24.2 Cloud Production & YouTube Auto-Publisher
-        if: steps.precheck.outputs.has_work == 'true' || inputs.force_run == true
+      - name: Pull latest Drive renderer & run Lotus Path V33.3
         env:
+          PYTHONUNBUFFERED: '1'
+          VIRAL_HUB_FOLDER_ID: '1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl'
+          MAX_SHORT_PER_RUN: ${{ inputs.max_short || '3' }}
+          MAX_LONG_PER_RUN: ${{ inputs.max_long || '1' }}
+          DRY_RUN_FLAG: ${{ inputs.dry_run && '--dry-run' || '' }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-        run: python cloud_render_and_publish.py
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+        run: |
+          python - << 'EOF'
+          import json, os, subprocess, sys
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+
+          sa_raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+          if not sa_raw:
+              raise SystemExit("Missing GOOGLE_SERVICE_ACCOUNT_JSON secret.")
+
+          creds = service_account.Credentials.from_service_account_info(
+              json.loads(sa_raw),
+              scopes=["https://www.googleapis.com/auth/drive"],
+          )
+          drive = build("drive", "v3", credentials=creds)
+          folder_id = os.environ["VIRAL_HUB_FOLDER_ID"]
+          q = (
+              f"'{folder_id}' in parents "
+              "and name contains 'PERFECT_cloud_render_and_publish.py' "
+              "and trashed = false"
+          )
+          files = (
+              drive.files()
+              .list(q=q, orderBy="modifiedTime desc", pageSize=1, fields="files(id, name, modifiedTime)")
+              .execute()
+              .get("files", [])
+          )
+          if not files:
+              raise SystemExit("No PERFECT_cloud_render_and_publish.py found in Drive Viral Hub.")
+
+          latest = files[0]
+          print(f"[GitHub Actions] Downloading latest Drive renderer: {latest['name']} ({latest['modifiedTime']})", flush=True)
+          code_bytes = drive.files().get_media(fileId=latest["id"]).execute()
+          script_path = "/tmp/latest_drive_cloud_render_and_publish.py"
+          with open(script_path, "wb") as f:
+              f.write(code_bytes)
+
+          env = dict(os.environ)
+          env["LOTUSPATH_DRIVE_BOOTSTRAPPED"] = "1"
+          cmd = [sys.executable, "-u", script_path]
+          if os.environ.get("DRY_RUN_FLAG"):
+              cmd.append(os.environ["DRY_RUN_FLAG"])
+
+          res = subprocess.run(cmd, env=env)
+          sys.exit(res.returncode)
+          EOF
