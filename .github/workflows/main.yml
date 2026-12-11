@@ -1,11 +1,10 @@
-name: Lotus Path V33.3 Auto Render & Publish
+name: Lotus Path V33.3 Cloud Render & Publish
 
 on:
   schedule:
-    # 6:00 AM IST (00:30 UTC) — right after daily 5:00 AM IST manifest generation
-    - cron: '30 0 * * *'
-    # 6:00 PM IST (12:30 UTC) — evening upload catch-up & viewer comment reply sync
-    - cron: '30 12 * * *'
+    # Backup cron: 6:15 AM IST (00:45 UTC) & 6:15 PM IST (12:45 UTC)
+    - cron: '45 0 * * *'
+    - cron: '45 12 * * *'
   workflow_dispatch:
     inputs:
       max_short:
@@ -57,6 +56,7 @@ jobs:
             opencv-python-headless
 
       - name: Pull latest Drive renderer & run Lotus Path V33.3
+        id: run_renderer
         env:
           PYTHONUNBUFFERED: '1'
           VIRAL_HUB_FOLDER_ID: '1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl'
@@ -69,7 +69,8 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           FAL_KEY: ${{ secrets.FAL_KEY }}
         run: |
-          python - << 'EOF'
+          set -o pipefail
+          python - << 'EOF' 2>&1 | tee /tmp/github_action_run.log
           import json, os, subprocess, sys
           from google.oauth2 import service_account
           from googleapiclient.discovery import build
@@ -99,7 +100,10 @@ jobs:
               raise SystemExit("No PERFECT_cloud_render_and_publish.py found in Drive Viral Hub.")
 
           latest = files[0]
-          print(f"[GitHub Actions] Downloading latest Drive renderer: {latest['name']} ({latest['modifiedTime']})", flush=True)
+          print(f"[GitHub Actions] Running latest Drive renderer: {latest['name']} ({latest['modifiedTime']})", flush=True)
+          with open("/tmp/renderer_name.txt", "w", encoding="utf-8") as rf:
+              rf.write(latest["name"])
+
           code_bytes = drive.files().get_media(fileId=latest["id"]).execute()
           script_path = "/tmp/latest_drive_cloud_render_and_publish.py"
           with open(script_path, "wb") as f:
@@ -113,4 +117,85 @@ jobs:
 
           res = subprocess.run(cmd, env=env)
           sys.exit(res.returncode)
+          EOF
+
+      - name: Sync GitHub Actions run status & log to Drive for Gemini Self-Healing Watchdog
+        if: always()
+        env:
+          LOGS_FOLDER_ID: '17bjOq8VC4SlQdJ726z2f9ymQbO8gacfA'
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GH_RUN_ID: ${{ github.run_id }}
+          GH_RUN_NUMBER: ${{ github.run_number }}
+          GH_REPO: ${{ github.repository }}
+          GH_EVENT: ${{ github.event_name }}
+          GH_JOB_STATUS: ${{ job.status }}
+          GH_STEP_OUTCOME: ${{ steps.run_renderer.outcome }}
+        run: |
+          python - << 'EOF'
+          import datetime, io, json, os
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseUpload
+
+          sa_raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+          if not sa_raw:
+              print("Skipping Drive log sync: missing GOOGLE_SERVICE_ACCOUNT_JSON.")
+              raise SystemExit(0)
+
+          creds = service_account.Credentials.from_service_account_info(
+              json.loads(sa_raw),
+              scopes=["https://www.googleapis.com/auth/drive"],
+          )
+          drive = build("drive", "v3", credentials=creds)
+
+          log_tail = ""
+          if os.path.exists("/tmp/github_action_run.log"):
+              with open("/tmp/github_action_run.log", "r", encoding="utf-8", errors="replace") as lf:
+                  lines = lf.readlines()
+              log_tail = "".join(lines[-250:])
+
+          renderer_name = ""
+          if os.path.exists("/tmp/renderer_name.txt"):
+              with open("/tmp/renderer_name.txt", "r", encoding="utf-8") as rf:
+                  renderer_name = rf.read().strip()
+
+          payload = {
+              "source": "github_actions",
+              "repo": os.environ.get("GH_REPO", ""),
+              "run_id": os.environ.get("GH_RUN_ID", ""),
+              "run_number": os.environ.get("GH_RUN_NUMBER", ""),
+              "run_url": f"https://github.com/{os.environ.get('GH_REPO', '')}/actions/runs/{os.environ.get('GH_RUN_ID', '')}",
+              "event_name": os.environ.get("GH_EVENT", ""),
+              "job_status": os.environ.get("GH_JOB_STATUS", ""),
+              "render_step_outcome": os.environ.get("GH_STEP_OUTCOME", ""),
+              "renderer_name": renderer_name,
+              "finished_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "log_tail": log_tail,
+          }
+
+          folder_id = os.environ["LOGS_FOLDER_ID"]
+          report_name = "GITHUB_ACTIONS_LATEST_REPORT.json"
+          existing = (
+              drive.files()
+              .list(
+                  q=f"'{folder_id}' in parents and name = '{report_name}' and trashed = false",
+                  pageSize=1,
+                  fields="files(id, name)",
+              )
+              .execute()
+              .get("files", [])
+          )
+          media = MediaIoBaseUpload(
+              io.BytesIO(json.dumps(payload, indent=2).encode("utf-8")),
+              mimetype="application/json",
+              resumable=False,
+          )
+          if existing:
+              drive.files().update(fileId=existing[0]["id"], media_body=media).execute()
+          else:
+              drive.files().create(
+                  body={"name": report_name, "parents": [folder_id], "mimeType": "application/json"},
+                  media_body=media,
+              ).execute()
+          print(f"[Watchdog Sync] Uploaded {report_name} (status={payload['render_step_outcome']})", flush=True)
           EOF
