@@ -1,201 +1,48 @@
-name: Lotus Path V33.3 Cloud Render & Publish
+name: Lotus Path V34.1 Cloud Renderer & Publisher
 
 on:
-  schedule:
-    # Backup cron: 6:15 AM IST (00:45 UTC) & 6:15 PM IST (12:45 UTC)
-    - cron: '45 0 * * *'
-    - cron: '45 12 * * *'
   workflow_dispatch:
-    inputs:
-      max_short:
-        description: 'Max Shorts to render/upload in this run'
-        required: false
-        default: '3'
-        type: string
-      max_long:
-        description: 'Max Long-Form videos to render/upload in this run'
-        required: false
-        default: '1'
-        type: string
-      dry_run:
-        description: 'Dry run (render 6-scene preview only, no YouTube upload)'
-        required: false
-        default: false
-        type: boolean
-
-concurrency:
-  group: lotus-path-youtube-render
-  cancel-in-progress: false
 
 jobs:
   render-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
-
+    timeout-minutes: 90
     steps:
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Verify FFmpeg & install lightweight V33.3 dependencies
+      - name: Install FFmpeg, Fonts & Python Libraries
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq ffmpeg
-          fi
-          python -m pip install --upgrade pip -q
-          pip install -q \
-            google-api-python-client \
-            google-auth \
-            google-auth-oauthlib \
-            google-auth-httplib2 \
-            google-genai \
-            pillow \
-            numpy \
-            opencv-python-headless
-
-      - name: Pull latest Drive renderer & run Lotus Path V33.3
-        id: run_renderer
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libass9 fonts-dejavu-core fonts-liberation
+          pip install edge-tts pillow numpy opencv-python-headless google-api-python-client google-auth google-auth-oauthlib
+      - name: Auto-Fetch Latest V34.1 Cloud Renderer From Google Drive
         env:
-          PYTHONUNBUFFERED: '1'
-          VIRAL_HUB_FOLDER_ID: '1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl'
-          MAX_SHORT_PER_RUN: ${{ inputs.max_short || '3' }}
-          MAX_LONG_PER_RUN: ${{ inputs.max_long || '1' }}
-          DRY_RUN_FLAG: ${{ inputs.dry_run && '--dry-run' || '' }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          python - << 'EOF'
+          import os, json
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          sa_info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+          creds = service_account.Credentials.from_service_account_info(sa_info, scopes=["https://www.googleapis.com/auth/drive"])
+          drive = build("drive", "v3", credentials=creds)
+          q = "'1NsbZIgm8zLuJe3UqJ7K4d9RKmaVhajYl' in parents and name contains 'PERFECT_cloud_render_and_publish.py' and not name contains '.bak' and not name contains 'ARCHIVED_' and not name contains 'OLD_' and trashed = false"
+          files = drive.files().list(q=q, orderBy="modifiedTime desc", pageSize=1, fields="files(id, name)").execute().get("files", [])
+          if not files:
+              raise RuntimeError("No active PERFECT_cloud_render_and_publish.py found in Drive hub")
+          print(f"[Bootstrap] Downloading latest engine from Drive: {files[0]['name']} ({files[0]['id']})")
+          code = drive.files().get_media(fileId=files[0]["id"]).execute().decode("utf-8")
+          with open("cloud_render_and_publish.py", "w", encoding="utf-8") as f:
+              f.write(code)
+          EOF
+      - name: Validate Python renderer syntax
+        run: python -m py_compile cloud_render_and_publish.py
+      - name: Run V34.1 Cloud Production & YouTube Auto-Publisher
+        env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          FAL_KEY: ${{ secrets.FAL_KEY }}
-        run: |
-          set -o pipefail
-          python - << 'EOF' 2>&1 | tee /tmp/github_action_run.log
-          import json, os, subprocess, sys
-          from google.oauth2 import service_account
-          from googleapiclient.discovery import build
-
-          sa_raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
-          if not sa_raw:
-              raise SystemExit("Missing GOOGLE_SERVICE_ACCOUNT_JSON secret.")
-
-          creds = service_account.Credentials.from_service_account_info(
-              json.loads(sa_raw),
-              scopes=["https://www.googleapis.com/auth/drive"],
-          )
-          drive = build("drive", "v3", credentials=creds)
-          folder_id = os.environ["VIRAL_HUB_FOLDER_ID"]
-          q = (
-              f"'{folder_id}' in parents "
-              "and name contains 'PERFECT_cloud_render_and_publish.py' "
-              "and trashed = false"
-          )
-          files = (
-              drive.files()
-              .list(q=q, orderBy="modifiedTime desc", pageSize=1, fields="files(id, name, modifiedTime)")
-              .execute()
-              .get("files", [])
-          )
-          if not files:
-              raise SystemExit("No PERFECT_cloud_render_and_publish.py found in Drive Viral Hub.")
-
-          latest = files[0]
-          print(f"[GitHub Actions] Running latest Drive renderer: {latest['name']} ({latest['modifiedTime']})", flush=True)
-          with open("/tmp/renderer_name.txt", "w", encoding="utf-8") as rf:
-              rf.write(latest["name"])
-
-          code_bytes = drive.files().get_media(fileId=latest["id"]).execute()
-          script_path = "/tmp/latest_drive_cloud_render_and_publish.py"
-          with open(script_path, "wb") as f:
-              f.write(code_bytes)
-
-          env = dict(os.environ)
-          env["LOTUSPATH_DRIVE_BOOTSTRAPPED"] = "1"
-          cmd = [sys.executable, "-u", script_path]
-          if os.environ.get("DRY_RUN_FLAG"):
-              cmd.append(os.environ["DRY_RUN_FLAG"])
-
-          res = subprocess.run(cmd, env=env)
-          sys.exit(res.returncode)
-          EOF
-
-      - name: Sync GitHub Actions run status & log to Drive for Gemini Self-Healing Watchdog
-        if: always()
-        env:
-          LOGS_FOLDER_ID: '17bjOq8VC4SlQdJ726z2f9ymQbO8gacfA'
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-          GH_RUN_ID: ${{ github.run_id }}
-          GH_RUN_NUMBER: ${{ github.run_number }}
-          GH_REPO: ${{ github.repository }}
-          GH_EVENT: ${{ github.event_name }}
-          GH_JOB_STATUS: ${{ job.status }}
-          GH_STEP_OUTCOME: ${{ steps.run_renderer.outcome }}
-        run: |
-          python - << 'EOF'
-          import datetime, io, json, os
-          from google.oauth2 import service_account
-          from googleapiclient.discovery import build
-          from googleapiclient.http import MediaIoBaseUpload
-
-          sa_raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
-          if not sa_raw:
-              print("Skipping Drive log sync: missing GOOGLE_SERVICE_ACCOUNT_JSON.")
-              raise SystemExit(0)
-
-          creds = service_account.Credentials.from_service_account_info(
-              json.loads(sa_raw),
-              scopes=["https://www.googleapis.com/auth/drive"],
-          )
-          drive = build("drive", "v3", credentials=creds)
-
-          log_tail = ""
-          if os.path.exists("/tmp/github_action_run.log"):
-              with open("/tmp/github_action_run.log", "r", encoding="utf-8", errors="replace") as lf:
-                  lines = lf.readlines()
-              log_tail = "".join(lines[-250:])
-
-          renderer_name = ""
-          if os.path.exists("/tmp/renderer_name.txt"):
-              with open("/tmp/renderer_name.txt", "r", encoding="utf-8") as rf:
-                  renderer_name = rf.read().strip()
-
-          payload = {
-              "source": "github_actions",
-              "repo": os.environ.get("GH_REPO", ""),
-              "run_id": os.environ.get("GH_RUN_ID", ""),
-              "run_number": os.environ.get("GH_RUN_NUMBER", ""),
-              "run_url": f"https://github.com/{os.environ.get('GH_REPO', '')}/actions/runs/{os.environ.get('GH_RUN_ID', '')}",
-              "event_name": os.environ.get("GH_EVENT", ""),
-              "job_status": os.environ.get("GH_JOB_STATUS", ""),
-              "render_step_outcome": os.environ.get("GH_STEP_OUTCOME", ""),
-              "renderer_name": renderer_name,
-              "finished_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              "log_tail": log_tail,
-          }
-
-          folder_id = os.environ["LOGS_FOLDER_ID"]
-          report_name = "GITHUB_ACTIONS_LATEST_REPORT.json"
-          existing = (
-              drive.files()
-              .list(
-                  q=f"'{folder_id}' in parents and name = '{report_name}' and trashed = false",
-                  pageSize=1,
-                  fields="files(id, name)",
-              )
-              .execute()
-              .get("files", [])
-          )
-          media = MediaIoBaseUpload(
-              io.BytesIO(json.dumps(payload, indent=2).encode("utf-8")),
-              mimetype="application/json",
-              resumable=False,
-          )
-          if existing:
-              drive.files().update(fileId=existing[0]["id"], media_body=media).execute()
-          else:
-              drive.files().create(
-                  body={"name": report_name, "parents": [folder_id], "mimeType": "application/json"},
-                  media_body=media,
-              ).execute()
-          print(f"[Watchdog Sync] Uploaded {report_name} (status={payload['render_step_outcome']})", flush=True)
-          EOF
+        run: python cloud_render_and_publish.py
